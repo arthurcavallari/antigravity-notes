@@ -55,7 +55,7 @@
     "hangar"
   ],
   "dependencies": {
-    "antigravity-sidecar-kit": "^1.9.0"
+    "antigravity-sidecar-kit": "^1.10.0"
   },
   "devDependencies": {
     "linkedom": "^0.18.15"
@@ -66,6 +66,7 @@
     "uninstall": "node setup.mjs --uninstall",
     "test": "node --test test/*.test.mjs",
     "test:pack": "node scripts/pack-smoke.mjs",
+    "prepack": "node scripts/validate-manifest.mjs",
     "prepublishOnly": "npm test && npm run test:pack",
     "validate:manifest": "node scripts/validate-manifest.mjs"
   }
