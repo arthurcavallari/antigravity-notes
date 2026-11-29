@@ -157,7 +157,11 @@ jobs:
       - name: Publish to npm (tag push)
         if: env.IS_DISPATCH != 'true'
         run: |
-          pkg="$(node -p "const p = require('./package.json'); `${p.name}@${p.version}`")"
+          pkg="$(node -p "const p = require('./package.json'); p.name + '@' + p.version")"
+          if [ -z "${pkg}" ] || [ "${pkg}" = "undefined" ]; then
+            echo "::error::Failed to resolve package@version from package.json"
+            exit 1
+          fi
           if npm view "${pkg}" version >/dev/null 2>&1; then
             echo "${pkg} is already published on npm; skipping publish."
           else
