@@ -1,6 +1,6 @@
 {
   "name": "antigravity-notes",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "type": "module",
   "description": "Workspace-aware Prompt Stash, colored #tags, and Markdown Scratchpad sidecar for Google Antigravity.",
   "license": "MIT",
