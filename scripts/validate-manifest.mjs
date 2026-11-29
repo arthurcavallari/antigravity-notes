@@ -3,7 +3,7 @@
  * @fileoverview Validates sidecar.json and hub-manifest.json using antigravity-sidecar-kit/validator.
  */
 
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { readJsonSafe } from 'antigravity-sidecar-kit/config';
@@ -11,9 +11,23 @@ import { validateHubManifest, validateSidecarJson } from 'antigravity-sidecar-ki
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
-export function validateRepoManifests(repoRoot = REPO_ROOT) {
+export function validateRepoManifests(repoRoot = REPO_ROOT, { sidecarRaw } = {}) {
   const pkg = readJsonSafe(join(repoRoot, 'package.json'), null);
-  const sidecarJson = readJsonSafe(join(repoRoot, 'sidecar.json'), null);
+  const sidecarPath = join(repoRoot, 'sidecar.json');
+  const resolvedSidecarRaw =
+    typeof sidecarRaw === 'string'
+      ? sidecarRaw
+      : existsSync(sidecarPath)
+        ? readFileSync(sidecarPath, 'utf8')
+        : null;
+  let sidecarJson = null;
+  if (typeof resolvedSidecarRaw === 'string') {
+    try {
+      sidecarJson = JSON.parse(resolvedSidecarRaw);
+    } catch {
+      sidecarJson = null;
+    }
+  }
   const hubManifest = readJsonSafe(join(repoRoot, 'hub-manifest.json'), null);
 
   const targetDir = existsSync(join(repoRoot, 'launch.mjs')) ? repoRoot : undefined;
@@ -28,6 +42,25 @@ export function validateRepoManifests(repoRoot = REPO_ROOT) {
 
   const errors = [...sidecarResult.errors, ...hubResult.errors];
   const warnings = [...sidecarResult.warnings, ...hubResult.warnings];
+
+  const workspaceUris =
+    sidecarJson?.agent_permissions?.workspace_uris ?? sidecarJson?.agentPermissions?.workspaceUris;
+  if (Array.isArray(workspaceUris) && workspaceUris.length > 0) {
+    errors.push({
+      ruleId: 'SIDECAR-DRIFT-04',
+      severity: 'error',
+      file: 'sidecar.json',
+      message: 'sidecar.json "agent_permissions.workspace_uris" must be empty ([]) in repository and release manifests.',
+    });
+  }
+  if (typeof resolvedSidecarRaw === 'string' && /Users|[A-Za-z]:\//.test(resolvedSidecarRaw)) {
+    errors.push({
+      ruleId: 'SIDECAR-DRIFT-04',
+      severity: 'error',
+      file: 'sidecar.json',
+      message: 'sidecar.json must not contain machine-local path strings.',
+    });
+  }
   return {
     valid: errors.length === 0 && warnings.length === 0,
     errors,
@@ -48,5 +81,6 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   if (!result.valid) {
     process.exit(1);
   }
-  console.log(`sidecar.json and hub-manifest.json are valid (${result.id} ${result.version})`);
+  const logOut = process.env.npm_config_json === 'true' ? console.error : console.log;
+  logOut(`sidecar.json and hub-manifest.json are valid (${result.id} ${result.version})`);
 }

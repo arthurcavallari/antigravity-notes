@@ -53,6 +53,10 @@ try {
   for (const rel of requiredPublished) {
     assert.equal(existsSync(join(installed, rel)), true, `${rel} must be published`);
   }
+  const packedSidecarRaw = readFileSync(join(installed, 'sidecar.json'), 'utf8');
+  assert.doesNotMatch(packedSidecarRaw, /Users|[A-Za-z]:\//, 'Packed sidecar.json leaked local path');
+  const packedSidecar = JSON.parse(packedSidecarRaw);
+  assert.deepEqual(packedSidecar.agent_permissions?.workspace_uris ?? [], []);
 
   for (const binName of Object.keys(pkg.bin)) {
     const binWin = join(appDir, 'node_modules', '.bin', `${binName}.cmd`);

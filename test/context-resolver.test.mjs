@@ -405,6 +405,40 @@ describe('lookupConversationTitle, 3_000ms cache TTL, invalidation & graceful RP
     assert.equal(await resolver.lookupConversationTitle('conv-resident-only'), 'Resident Fallback Thread');
     assert.equal(streamCalls, 2);
     assert.equal(unaryCalls, 1, 'fell back to GetAllCascadeTrajectories on stream failure');
+
+    // Negative-cache cooldown avoids hammering failed stream within 3_000ms TTL
+    clock += 500;
+    assert.equal(await resolver.lookupConversationTitle('conv-resident-only'), 'Resident Fallback Thread');
+    assert.equal(streamCalls, 2, 'skipped failed stream during 3s cooldown');
+    assert.equal(unaryCalls, 1, 'served from 3s unary cache');
+
+    // Stream recovers after 3_000ms cooldown, and Side Question (trajectoryType: 22) ID miss falls back to unary
+    clock += 3_000;
+    failStream = false;
+    assert.equal(await resolver.lookupConversationTitle('conv-resident-only'), 'Resident Fallback Thread');
+    assert.equal(streamCalls, 3);
+    assert.equal(unaryCalls, 2, 'fell back to GetAllCascadeTrajectories when ID missed from stream');
+    const sideQuestionCtx = await resolver.resolveContext({ conversationId: 'conv-resident-only', workspaceUris: [] });
+    assert.equal(sideQuestionCtx.conversationTitle, 'Resident Fallback Thread');
+
+    // Empty fresh profile caches empty stream snapshot for 3s without firing unnecessary unary calls
+    let emptyStream = 0;
+    let emptyUnary = 0;
+    const emptyResolver = createContextResolver({
+      now: () => clock,
+      getSummariesFn: async () => {
+        emptyStream += 1;
+        return { trajectorySummaries: {}, deletes: [] };
+      },
+      callLsRpcFn: async () => {
+        emptyUnary += 1;
+        return { trajectorySummaries: {} };
+      },
+    });
+    await emptyResolver.resolveContext({ conversationId: '', workspaceUris: [] });
+    await emptyResolver.resolveContext({ conversationId: '', workspaceUris: [] });
+    assert.equal(emptyStream, 1);
+    assert.equal(emptyUnary, 0);
   });
 
   it('resolves Antigravity Project name from projectsDir via trajectoryMetadata.projectId or multi-repo folder set match', async () => {
