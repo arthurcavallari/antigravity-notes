@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="text-scale" content="scale" />
   <title>Antigravity Notes</title>
   <script>
     (function () {
@@ -51,7 +52,7 @@
   <script defer src="/components/scratchpad-tab.js"></script>
   <script defer src="/app.js"></script>
 </head>
-<body data-newux-theme="onyx">
+<body data-agy-theme="" data-newux-theme="onyx">
   <main id="notes-app" class="notes-shell" data-color-style="wash" data-workbench="split">
     <header class="agy-chrome-bar notes-chrome-bar">
       <agy-tab-strip id="main-tabs" class="agy-tab-strip notes-main-tabs" role="tablist" aria-label="Notes surfaces">
@@ -114,7 +115,7 @@
         <agy-switch id="mcp-write-switch" size="sm" title="Allow Agent to Write Notes"></agy-switch>
       </div>
       <div class="notes-setting-row">
-        <button type="button" id="export-stash-btn" class="agy-btn agy-btn-xs agy-btn-outline has-icon notes-full-btn"></button>
+        <button type="button" id="export-stash-btn" class="agy-btn agy-btn-outline has-icon notes-full-btn"></button>
       </div>
     </div>
 
@@ -126,10 +127,10 @@
       <label for="combine-textarea" class="agy-field-help">Edit or add framing context before sending:</label>
       <textarea id="combine-textarea" class="agy-input notes-dialog-textarea"></textarea>
       <div class="agy-card-actions notes-dialog-actions">
-        <button type="button" id="combine-cancel-btn" class="agy-btn agy-btn-xs agy-btn-ghost">Cancel</button>
-        <button type="button" id="combine-copy-btn" class="agy-btn agy-btn-xs agy-btn-outline">Copy</button>
-        <button type="button" id="combine-new-btn" class="agy-btn agy-btn-xs agy-btn-secondary">New Chat</button>
-        <button type="button" id="combine-send-btn" class="agy-btn agy-btn-xs agy-btn-primary">Send to Chat ↵</button>
+        <button type="button" id="combine-cancel-btn" class="agy-btn agy-btn-ghost">Cancel</button>
+        <button type="button" id="combine-copy-btn" class="agy-btn agy-btn-outline">Copy</button>
+        <button type="button" id="combine-new-btn" class="agy-btn agy-btn-secondary">New Chat</button>
+        <button type="button" id="combine-send-btn" class="agy-btn agy-btn-primary agy-send-button">Send to Chat ↵</button>
       </div>
     </dialog>
   </main>

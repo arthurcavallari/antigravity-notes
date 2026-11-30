@@ -1244,6 +1244,12 @@ describe('Task 7 — Fix Round 1 Regressions (Pre-Ensure Flush, Save Failure Rec
       };
       await assert.rejects(win.Notes.apiCall('/api/mutate', {}), /Could not reach Notes server/i);
 
+      for (const btnId of ['pad-add-btn', 'pad-to-stash-btn', 'pad-send-sel-btn']) {
+        const btn = doc.getElementById(btnId);
+        assert.ok(btn, `Expected #${btnId} on mounted Scratchpad`);
+        assert.equal(btn.classList.contains('agy-btn-xs'), false, `#${btnId} must use native 28px .agy-btn, not .agy-btn-xs`);
+      }
+
       win.fetch = origFetch;
     } finally {
       await env.cleanup();

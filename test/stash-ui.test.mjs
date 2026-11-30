@@ -304,6 +304,11 @@ describe('Task 6 — Responsive AgyUI Shell, Chrome Bar, Settings Popover & Work
         wbButtons.map((b) => b.dataset.toggleId),
         ['split', 'stash', 'scratchpad']
       );
+      assert.equal(wbButtons[0].textContent.trim(), 'Split');
+      assert.equal(wbButtons[0].querySelector('.agy-count-pill'), null, 'Count badge belongs on Stash, not Split');
+      assert.ok(wbButtons[1].textContent.includes('Stash'));
+      assert.ok(wbButtons[1].querySelector('.agy-count-pill'), 'Expected active Stash count pill on Stash button');
+      assert.equal(wbButtons[2].textContent.trim(), 'Scratchpad');
 
       const workbenchSash = doc.getElementById('workbench-sash');
       assert.ok(workbenchSash, 'Expected #workbench-sash');
@@ -1396,4 +1401,107 @@ describe('Markdown Preview Cards, Smart List Editing & Tall Card Clamping', () =
     }
   });
 });
+
+describe('Native Antigravity Typography, Control Sizing & Onyx Toggle-Group Parity', () => {
+  it('avoids root html font-size double-shrink, opts into OS text-scale, syncs /api/theme, and preserves native Antigravity button/input/toggle dimensions', async () => {
+    const stylesCss = readFileSync(join(UI_DIR, 'styles.css'), 'utf8');
+    const componentsCss = readFileSync(join(UI_DIR, 'components.css'), 'utf8');
+    const indexHtml = readFileSync(join(UI_DIR, 'index.html'), 'utf8');
+
+    // 1. Root typography: <meta name="text-scale" content="scale">, body[data-agy-theme], NO font-size on html/:root, font-size: var(--text-base) on body only
+    assert.match(indexHtml, /<meta\s+name="text-scale"\s+content="scale"\s*\/?>/i);
+    assert.match(indexHtml, /<body[^>]*\bdata-agy-theme\b/i);
+    assert.equal(
+      /(?:^|\})\s*(?::root|html)\s*(?:,[^{]*?)?\{[^}]*\bfont-size\s*:/ms.test(stylesCss),
+      false,
+      'styles.css must never set font-size on :root or html (prevents 0.875*0.875 rem double-shrink and honors OS text-scale)'
+    );
+    assert.match(
+      stylesCss,
+      /(?:^|\})\s*body\s*\{[^}]*\bfont-size\s*:\s*var\(--text-base/ms,
+      'styles.css must set font-size: var(--text-base, ...) on body only'
+    );
+
+    // 2. Native Onyx <agy-toggle-group> parity: box-sizing, >= 26px min-block-size items with --text-compact, non-Onyx var(--agy-control) fallback, and body[data-newux-theme="onyx"] keycap shadow
+    assert.match(stylesCss, /\*,\s*\*::before,\s*\*::after\s*\{\s*box-sizing\s*:\s*border-box\s*;/s);
+    assert.match(
+      stylesCss,
+      /\.agy-toggle-item\s*\{[^}]*min-block-size\s*:\s*26px\s*;[^}]*padding\s*:\s*0\s+10px\s*;[^}]*font-size\s*:\s*var\(--text-compact/s
+    );
+    assert.match(
+      stylesCss,
+      /\.agy-toggle-item\.active\s*\{[^}]*background\s*:\s*var\(--onyx-key,\s*var\(--agy-control\)\)/s
+    );
+    assert.match(
+      stylesCss,
+      /body\[data-newux-theme="onyx"\]\s+\.agy-toggle-item\.active\s*\{[^}]*box-shadow\s*:/s
+    );
+
+    // 3. No shrinking overrides on .agy-search-input (stays native 32px) or sub-24px button targets
+    assert.equal(
+      /\.notes-search-box\s+\.agy-search-input\s*\{[^}]*\bheight\s*:\s*26px/s.test(componentsCss),
+      false,
+      'Filter search input must retain native 32px .agy-search-input sizing'
+    );
+    assert.equal(
+      /\.(?:notes-composer-color-btn|notes-color-filter-btn|notes-send-btn)\s*\{[^}]*\bheight\s*:\s*(?:20|22)px/s.test(componentsCss),
+      false,
+      'Interactive controls must not shrink below 24px WCAG 2.5.8 target size'
+    );
+    assert.equal(
+      /\.notes-card-actions\s+\.agy-icon-btn\s*\{[^}]*\bheight\s*:\s*22px/s.test(componentsCss),
+      false,
+      'Card action icon buttons must retain >= 24px target size'
+    );
+    assert.equal(
+      /\.notes-pad-nav\s*\{[^}]*\bheight\s*:\s*32px/s.test(stylesCss),
+      false,
+      'Scratchpad nav bar must use min-block-size (>= 38px) rather than fixed height: 32px'
+    );
+
+    // 4. DOM & runtime verification: primary Stash submit buttons and Combine dialog buttons use native default .agy-btn (not .agy-btn-xs), and boot syncs /api/theme
+    const env = await createStashTestEnv();
+    try {
+      const { doc, apiRequests } = env;
+      const inlineSubmit = doc.getElementById('stash-composer-submit');
+      const footerSubmit = doc.getElementById('stash-composer-footer-submit');
+      assert.equal(inlineSubmit.classList.contains('agy-btn'), true);
+      assert.equal(inlineSubmit.classList.contains('agy-btn-xs'), false, 'Primary Stash submit must use native 28px .agy-btn, not .agy-btn-xs');
+      assert.equal(footerSubmit.classList.contains('agy-btn-xs'), false, 'Footer Stash submit must use native 28px .agy-btn, not .agy-btn-xs');
+
+      for (const btnId of ['combine-cancel-btn', 'combine-copy-btn', 'combine-new-btn', 'combine-send-btn', 'export-stash-btn']) {
+        const btn = doc.getElementById(btnId);
+        assert.ok(btn, `Expected #${btnId}`);
+        assert.equal(btn.classList.contains('agy-btn-xs'), false, `#${btnId} must use native 28px .agy-btn, not .agy-btn-xs`);
+      }
+
+      // Non-Onyx theme-change removes data-newux-theme="onyx" cleanly
+      env.win.dispatchEvent(
+        Object.assign(new env.win.Event('message'), {
+          data: {
+            type: 'theme-change',
+            payload: { theme: 'Dracula', mode: 'dark', isDark: true, fontScale: 1.142857, cssVariables: { '--background': '#282a36' } },
+          },
+        })
+      );
+      assert.equal(doc.body.hasAttribute('data-newux-theme'), false, 'Non-Onyx theme must clear data-newux-theme="onyx"');
+      assert.equal(doc.documentElement.style.getPropertyValue('--onyx-key'), '', 'Non-Onyx theme must clear stale --onyx-key inline var');
+      assert.equal(doc.documentElement.style.getPropertyValue('--app-font-scale'), '1.142857');
+
+      assert.equal(
+        apiRequests.some((r) => r.pathname === '/api/theme'),
+        true,
+        'Expected boot() to fetch /api/theme for standalone Onyx & --app-font-scale sync'
+      );
+      assert.equal(
+        doc.documentElement.style.getPropertyValue('--onyx-well') !== '' || doc.documentElement.style.getPropertyValue('--app-font-scale') !== '',
+        true,
+        'Expected /api/theme payload CSS variables to be applied to documentElement'
+      );
+    } finally {
+      await env.cleanup();
+    }
+  });
+});
+
 

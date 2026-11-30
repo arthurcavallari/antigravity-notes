@@ -116,9 +116,9 @@
     ui.createToggleGroup(
       doc.getElementById('workbench-toggle'),
       [
-        { id: 'split', label: 'Workbench', count: activeCount, title: 'Side-by-side Stash + Scratchpad' },
-        { id: 'stash', label: 'Focus Stash', title: 'Full-width Prompt Stash board' },
-        { id: 'scratchpad', label: 'Focus Pad', title: 'Full-width Scratchpad' },
+        { id: 'split', label: 'Split', title: 'Side-by-side Stash and Scratchpad' },
+        { id: 'stash', label: 'Stash', count: activeCount, title: 'Prompt Stash' },
+        { id: 'scratchpad', label: 'Scratchpad', title: 'Scratchpad' },
       ],
       {
         activeId: wbMode,
@@ -132,7 +132,7 @@
           try {
             await Notes.mutate('settings-update', { workbenchMode: id });
           } catch (err) {
-            ui.showToast(err?.message || 'Failed to update workbench mode', { error: true });
+            ui.showToast(err?.message || 'Failed to update layout mode', { error: true });
           }
         },
       }
@@ -232,6 +232,52 @@
       doc.removeEventListener?.('pointerdown', onOutsideDown);
       doc.removeEventListener?.('keydown', onEsc);
     });
+  }
+
+  function applyThemePayloadFallback(payload) {
+    if (!payload || typeof payload !== 'object') {
+      return;
+    }
+    if (typeof win.AgyShell?.applyAgyThemeFromPayload === 'function') {
+      win.AgyShell.applyAgyThemeFromPayload(payload);
+      return;
+    }
+    const mode = payload.mode || (payload.isDark === false ? 'light' : 'dark');
+    const isOnyx =
+      Boolean(payload.cssVariables?.['--onyx-key'] || payload.cssVariables?.['--onyx-well'])
+      || /onyx/i.test(String(payload.theme || payload.preset || ''));
+    if (doc.documentElement) {
+      doc.documentElement.dataset.theme = mode;
+      const style = doc.documentElement.style;
+      for (const [k, v] of Object.entries(payload.cssVariables || {})) {
+        if (v) {
+          style?.setProperty?.(k, String(v));
+        }
+      }
+      if (!isOnyx) {
+        style?.removeProperty?.('--onyx-key');
+        style?.removeProperty?.('--onyx-well');
+      }
+      if (typeof payload.fontScale === 'number' && Number.isFinite(payload.fontScale) && !payload.cssVariables?.['--app-font-scale']) {
+        style?.setProperty?.('--app-font-scale', String(payload.fontScale));
+      }
+    }
+    if (doc.body) {
+      if (isOnyx) {
+        doc.body.setAttribute?.('data-newux-theme', 'onyx');
+      } else {
+        doc.body.removeAttribute?.('data-newux-theme');
+      }
+    }
+  }
+
+  async function syncHostTheme() {
+    try {
+      const themePayload = await Notes.apiCall('/api/theme', {});
+      if (themePayload && typeof themePayload.cssVariables === 'object') {
+        applyThemePayloadFallback(themePayload);
+      }
+    } catch {}
   }
 
   Notes.renderAll = function renderAll() {
@@ -369,11 +415,7 @@
           }
         }
       } else if (d.type === 'theme-change' && d.payload && !win.AgyShell) {
-        const mode = d.payload.mode || (d.payload.isDark === false ? 'light' : 'dark');
-        doc.documentElement.dataset.theme = mode;
-        for (const [k, v] of Object.entries(d.payload.cssVariables || {})) {
-          doc.documentElement.style?.setProperty?.(k, v);
-        }
+        applyThemePayloadFallback(d.payload);
       }
     };
     const onDocVisibility = () => {
@@ -396,6 +438,7 @@
     });
 
     Notes.renderAll();
+    const themePromise = syncHostTheme();
 
     let initUris = [];
     if (typeof win.sidecar?.getWorkspaceUris === 'function') {
@@ -407,7 +450,7 @@
       } catch {}
     }
     try {
-      await Notes.refreshContext({ workspaceUris: initUris });
+      await Promise.all([Notes.refreshContext({ workspaceUris: initUris }), themePromise]);
     } catch {}
     connectSse();
   }

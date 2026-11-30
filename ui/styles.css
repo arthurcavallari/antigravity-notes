@@ -10,6 +10,12 @@
   --notes-backdrop: color-mix(in oklab, var(--agy-canvas) 72%, transparent);
 }
 
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
 html,
 body {
   width: 100%;
@@ -17,10 +23,92 @@ body {
   margin: 0;
   padding: 0;
   overflow: hidden;
+}
+
+body {
   background: var(--agy-canvas);
   color: var(--agy-ink);
   font-family: var(--agy-font-sans);
-  font-size: var(--text-base);
+  font-size: var(--text-base, 0.875rem);
+  line-height: var(--text-base--line-height, calc(1.25 / 0.875));
+}
+
+/* Native Antigravity Onyx [data-slot="toggle-group"] parity & 32px control alignment */
+agy-toggle-group,
+.agy-toggle-group {
+  padding: 2px;
+  gap: 2px;
+  border: 1px solid var(--agy-rule);
+  background: var(--onyx-well, color-mix(in srgb, var(--agy-control) 35%, transparent));
+}
+
+body[data-newux-theme="onyx"] :is(agy-toggle-group, .agy-toggle-group) {
+  border-color: rgb(10 10 12 / 0.06);
+  background: var(--onyx-well, rgb(10 10 12 / 0.055));
+  box-shadow: inset 0 1px 2px rgb(10 10 12 / 0.02);
+}
+
+[data-theme="dark"] body[data-newux-theme="onyx"] :is(agy-toggle-group, .agy-toggle-group) {
+  border-color: rgb(255 255 255 / 0.06);
+  background: var(--onyx-well, #111115);
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.25);
+}
+
+.agy-toggle-item {
+  height: auto;
+  min-block-size: 26px;
+  padding: 0 10px;
+  gap: 5px;
+  font-size: var(--text-compact, 0.8125rem);
+  line-height: 1.25rem;
+}
+
+.agy-toggle-item.active {
+  background: var(--onyx-key, var(--agy-control));
+  color: var(--agy-ink);
+  box-shadow: none;
+}
+
+body[data-newux-theme="onyx"] .agy-toggle-item.active {
+  background: var(--onyx-key, #ffffff);
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    0 0 0 0.5px rgb(10 10 12 / 0.065),
+    0 1px 2px rgb(10 10 12 / 0.05),
+    0 3px 6px -2px rgb(10 10 12 / 0.04);
+}
+
+[data-theme="dark"] body[data-newux-theme="onyx"] .agy-toggle-item.active {
+  background: var(--onyx-key, #24252a);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.11),
+    0 0 0 0.5px rgb(0 0 0 / 0.65),
+    0 1px 2px rgb(0 0 0 / 0.275),
+    0 3px 8px -2px rgb(0 0 0 / 0.225);
+}
+
+.agy-toggle-item .agy-count-pill {
+  padding: 1px 6px;
+  line-height: 15px;
+  font-size: var(--text-xs, 0.6875rem);
+}
+
+@media (forced-colors: active) {
+  agy-toggle-group,
+  .agy-toggle-group,
+  body[data-newux-theme="onyx"] :is(agy-toggle-group, .agy-toggle-group),
+  [data-theme="dark"] body[data-newux-theme="onyx"] :is(agy-toggle-group, .agy-toggle-group) {
+    border: 1px solid ButtonBorder;
+    box-shadow: none;
+  }
+
+  .agy-toggle-item.active,
+  body[data-newux-theme="onyx"] .agy-toggle-item.active,
+  [data-theme="dark"] body[data-newux-theme="onyx"] .agy-toggle-item.active {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+    box-shadow: none;
+  }
 }
 
 .notes-shell {
@@ -217,9 +305,8 @@ body.resizing-split .agy-split-sash-v .sash-line {
   display: flex;
   align-items: center;
   gap: 6px;
-  height: 32px;
-  min-height: 32px;
-  padding: 0 8px;
+  min-block-size: 38px;
+  padding: 3px 8px;
   border-bottom: 1px solid var(--agy-rule);
   min-width: 0;
   overflow: hidden;
@@ -246,8 +333,7 @@ body.resizing-split .agy-split-sash-v .sash-line {
 
 .notes-pad-substrip-row .agy-tab-strip-sub,
 .notes-pad-substrip-row .agy-tab-strip-sub .agy-tab {
-  height: 32px;
-  min-height: 32px;
+  min-block-size: 32px;
 }
 
 .notes-pad-substrip-row .agy-tab-label {
@@ -255,8 +341,8 @@ body.resizing-split .agy-split-sash-v .sash-line {
 }
 
 .notes-pad-substrip-row .agy-tab-overflow-btn {
-  width: 24px;
-  height: 24px;
+  min-inline-size: 24px;
+  min-block-size: 24px;
   margin-inline-start: 0;
 }
 
@@ -274,9 +360,8 @@ body.resizing-split .agy-split-sash-v .sash-line {
 }
 
 .notes-pad-toolbar {
-  height: 32px;
-  min-height: 32px;
-  padding: 0 8px;
+  min-block-size: 38px;
+  padding: 3px 8px;
   gap: 6px;
   justify-content: flex-start;
   flex-wrap: nowrap;
@@ -331,15 +416,17 @@ body.resizing-split .agy-split-sash-v .sash-line {
   }
 }
 
-@container scratchpad-pane (max-width: 280px) {
+@container scratchpad-pane (max-width: 310px) {
   .notes-pad-nav,
   .notes-pad-toolbar {
-    padding: 0 5px;
+    padding: 2px 5px;
     gap: 4px;
   }
 
   .notes-pad-header .agy-toggle-item {
-    padding-inline: 5px;
+    min-block-size: 24px;
+    padding-inline: 6px;
+    font-size: var(--text-sm);
   }
 }
 
@@ -348,23 +435,20 @@ body.resizing-split .agy-split-sash-v .sash-line {
     flex-direction: row;
     align-items: center;
     justify-content: space-between;
-    height: 34px;
-    min-height: 34px;
+    min-block-size: 38px;
     border-bottom: 1px solid var(--agy-rule);
   }
 
   .notes-pad-nav {
     flex: 1 1 0%;
-    height: 34px;
-    min-height: 34px;
+    min-block-size: 38px;
     border-bottom: 0;
     padding-inline-end: 4px;
   }
 
   .notes-pad-substrip-row .agy-tab-strip-sub,
   .notes-pad-substrip-row .agy-tab-strip-sub .agy-tab {
-    height: 34px;
-    min-height: 34px;
+    min-block-size: 36px;
   }
 
   .notes-pad-add-inline {
@@ -373,8 +457,7 @@ body.resizing-split .agy-split-sash-v .sash-line {
 
   .notes-pad-toolbar {
     flex-shrink: 0;
-    height: 34px;
-    min-height: 34px;
+    min-block-size: 38px;
     border-bottom: 0;
     background: transparent;
     padding-inline-start: 4px;
@@ -414,7 +497,7 @@ body.resizing-split .agy-split-sash-v .sash-line {
   background: var(--agy-canvas);
   color: var(--agy-ink);
   font-family: var(--agy-font-mono);
-  font-size: var(--text-compact);
+  font-size: var(--text-base);
   line-height: 1.55;
 }
 
@@ -428,7 +511,7 @@ body.resizing-split .agy-split-sash-v .sash-line {
   box-sizing: border-box;
   overflow-y: auto;
   padding: 10px 12px;
-  font-size: var(--text-compact);
+  font-size: var(--text-base);
   line-height: 1.55;
   color: var(--agy-ink);
 }
@@ -549,8 +632,8 @@ body.resizing-split .agy-split-sash-v .sash-line {
 
 @container notes-pane (max-height: 260px) {
   .notes-chrome-bar {
-    height: 30px;
-    min-height: 30px;
+    height: 32px;
+    min-height: 32px;
   }
 
   .notes-chrome-bar .agy-tab {
@@ -558,21 +641,26 @@ body.resizing-split .agy-split-sash-v .sash-line {
     padding: 2px 7px;
   }
 
+  .notes-chrome-bar .agy-toggle-item,
+  .notes-pad-header .agy-toggle-item {
+    min-block-size: 24px;
+    padding-inline: 8px;
+    font-size: var(--text-sm);
+  }
+
   .notes-pad-header {
-    min-height: 28px;
+    min-block-size: 32px;
   }
 
   .notes-pad-nav,
   .notes-pad-toolbar {
-    height: 28px;
-    min-height: 28px;
-    padding: 0 6px;
+    min-block-size: 32px;
+    padding: 2px 6px;
   }
 
   .notes-pad-substrip-row .agy-tab-strip-sub,
   .notes-pad-substrip-row .agy-tab-strip-sub .agy-tab {
-    height: 28px;
-    min-height: 28px;
+    min-block-size: 30px;
   }
 
   .notes-pad-editor,

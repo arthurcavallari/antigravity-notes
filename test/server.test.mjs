@@ -104,12 +104,18 @@ describe('server.mjs — createNotesServer routes, auth, SSE, 1 MiB payloads & g
       const sseUnauth = await fetch(`${baseUrl}/api/events`);
       assert.equal(sseUnauth.status, 401);
 
-      for (const apiPath of ['/api/mutate', '/api/context', '/api/dispatch', '/api/mcp', '/mcp']) {
+      for (const apiPath of ['/api/mutate', '/api/context', '/api/dispatch', '/api/theme', '/api/mcp', '/mcp']) {
         const missingTok = await postJson(baseUrl, apiPath, {});
         assert.equal(missingTok.status, 401, `Expected 401 without token on ${apiPath}`);
         const wrongTok = await postJson(baseUrl, apiPath, {}, 'wrong-token');
         assert.equal(wrongTok.status, 401, `Expected 401 with wrong token on ${apiPath}`);
       }
+
+      const themeRes = await postJson(baseUrl, '/api/theme', {}, token);
+      assert.equal(themeRes.status, 200);
+      assert.equal(themeRes.json?.ok, true);
+      assert.equal(typeof themeRes.json?.fontScale, 'number');
+      assert.equal(typeof themeRes.json?.cssVariables?.['--text-base'], 'string');
 
       // Non-loopback Origin -> 403
       const badOrigin = await postJson(baseUrl, '/api/context', {}, token, {

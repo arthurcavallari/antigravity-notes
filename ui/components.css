@@ -52,13 +52,13 @@
 .notes-composer-main {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 6px 4px 10px;
+  gap: 8px;
+  padding: 5px 6px 5px 12px;
 }
 
 .notes-composer.is-expanded .notes-composer-main {
   align-items: flex-start;
-  padding: 7px 10px 4px;
+  padding: 8px 10px 6px 12px;
 }
 
 textarea.notes-composer-input {
@@ -78,7 +78,7 @@ textarea.notes-composer-input {
   background: transparent;
   color: var(--agy-ink);
   font-family: inherit;
-  font-size: var(--text-compact);
+  font-size: var(--text-base);
   line-height: 1.45;
 }
 
@@ -119,15 +119,15 @@ textarea.notes-composer-input:is(:focus, :focus-visible) {
 .notes-composer-color-btn {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  height: 20px;
-  padding: 0 6px;
+  gap: 5px;
+  min-block-size: 24px;
+  padding: 0 8px;
   border-radius: var(--agy-radius-pill);
   border: 1px solid var(--agy-rule);
   background: var(--agy-card);
   color: var(--agy-ink-soft);
   font-family: inherit;
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   cursor: pointer;
   flex-shrink: 0;
 }
@@ -231,12 +231,6 @@ textarea.notes-composer-input:is(:focus, :focus-visible) {
   flex: 1 1 100%;
 }
 
-.notes-search-box .agy-search-input {
-  height: 26px;
-  font-size: var(--text-compact);
-  padding-inline-start: 26px;
-}
-
 .notes-layout-toggle {
   display: none;
 }
@@ -245,7 +239,7 @@ textarea.notes-composer-input:is(:focus, :focus-visible) {
   order: 4;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   min-width: 0;
   flex: 1 1 100%;
   overflow-x: auto;
@@ -253,9 +247,11 @@ textarea.notes-composer-input:is(:focus, :focus-visible) {
   padding: 1px 0;
 }
 
-@container stash-pane (max-width: 285px) {
+@container stash-pane (max-width: 310px) {
   .notes-filter-row .agy-toggle-item {
-    padding-inline: 5px;
+    min-block-size: 24px;
+    padding-inline: 6px;
+    font-size: var(--text-sm);
   }
 }
 
@@ -344,8 +340,8 @@ textarea.notes-composer-input:is(:focus, :focus-visible) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 20px;
+  min-inline-size: 24px;
+  min-block-size: 24px;
   padding: 0;
   border-radius: var(--agy-radius-pill);
   border: 1px solid transparent;
@@ -364,12 +360,15 @@ textarea.notes-composer-input:is(:focus, :focus-visible) {
 }
 
 .notes-color-filter-btn.active .notes-swatch-dot {
-  width: 13px;
-  height: 13px;
+  width: 14px;
+  height: 14px;
   box-shadow: 0 0 0 1.5px var(--agy-canvas);
 }
 
 .notes-tag-pill {
+  min-block-size: 24px;
+  padding: 2px 9px;
+  font-size: var(--text-sm);
   border: 1px solid transparent;
   cursor: pointer;
   transition: background-color var(--agy-dur) var(--agy-ease), color var(--agy-dur) var(--agy-ease), border-color var(--agy-dur) var(--agy-ease);
@@ -422,7 +421,25 @@ textarea.notes-composer-input:is(:focus, :focus-visible) {
   }
 
   .notes-composer-main {
-    padding: 2px 5px 2px 8px;
+    padding: 3px 5px 3px 8px;
+  }
+
+  .notes-composer .agy-btn {
+    height: 24px;
+    min-block-size: 24px;
+    padding: 0 8px;
+    font-size: var(--text-sm);
+  }
+
+  .notes-filter-row .agy-toggle-item {
+    min-block-size: 24px;
+    padding-inline: 7px;
+    font-size: var(--text-sm);
+  }
+
+  .notes-search-box .agy-search-input {
+    height: 28px;
+    font-size: var(--text-compact);
   }
 
   textarea.notes-composer-input {
@@ -631,11 +648,11 @@ body.dragging-notes-card,
 .notes-card-body {
   flex: 1 1 0%;
   min-width: 0;
-  font-size: var(--text-compact);
-  line-height: 1.42;
+  font-size: var(--text-base);
+  line-height: 1.45;
   color: var(--agy-ink);
   white-space: normal;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
   cursor: text;
 }
 
@@ -667,8 +684,9 @@ body.dragging-notes-card,
 }
 
 .notes-card-body :is(h1, h2, h3, h4, h5, h6) {
-  font-size: var(--text-compact);
+  font-size: var(--text-base);
   font-weight: 600;
+  text-wrap: balance;
 }
 
 .notes-card-body :is(ul, ol) {
@@ -752,6 +770,11 @@ body.dragging-notes-card,
 .notes-card-body a {
   color: var(--agy-accent-ink);
   text-decoration: underline;
+  overflow-wrap: anywhere;
+}
+
+.notes-card-body code {
+  overflow-wrap: anywhere;
 }
 
 .notes-card-expand-btn {
@@ -799,9 +822,10 @@ body.dragging-notes-card,
 }
 
 .notes-send-btn {
-  height: 22px;
-  padding: 0 7px;
-  font-size: var(--text-xs);
+  height: auto;
+  min-block-size: 26px;
+  padding: 0 10px;
+  font-size: var(--text-compact);
   flex-shrink: 0;
 }
 
@@ -816,7 +840,7 @@ body.dragging-notes-card,
   justify-content: space-between;
   gap: 6px;
   margin-top: 6px;
-  min-height: 20px;
+  min-block-size: 24px;
 }
 
 .notes-footer-left {
@@ -833,7 +857,8 @@ body.dragging-notes-card,
   gap: 4px;
   max-width: 100%;
   min-width: 0;
-  padding: 1px 6px;
+  min-block-size: 24px;
+  padding: 2px 8px;
   border: 0;
   border-radius: var(--agy-radius-pill);
   background: var(--agy-sunken);
@@ -882,11 +907,6 @@ body.dragging-notes-card,
   flex-shrink: 0;
 }
 
-.notes-card-actions .agy-icon-btn {
-  width: 22px;
-  height: 22px;
-}
-
 .notes-card-secondary-actions {
   display: none;
   align-items: center;
@@ -933,7 +953,7 @@ textarea.notes-edit-textarea {
   min-block-size: 2.5lh;
   max-block-size: 10lh;
   field-sizing: content;
-  font-size: var(--text-compact);
+  font-size: var(--text-base);
 }
 
 .notes-edit-actions {

@@ -55,10 +55,10 @@
         ui.el(
           'div',
           { className: 'agy-card-actions notes-dialog-actions' },
-          ui.el('button', { type: 'button', id: 'combine-cancel-btn', className: 'agy-btn agy-btn-xs agy-btn-ghost' }, 'Cancel'),
-          ui.el('button', { type: 'button', id: 'combine-copy-btn', className: 'agy-btn agy-btn-xs agy-btn-outline' }, 'Copy'),
-          ui.el('button', { type: 'button', id: 'combine-new-btn', className: 'agy-btn agy-btn-xs agy-btn-secondary' }, 'New Chat'),
-          ui.el('button', { type: 'button', id: 'combine-send-btn', className: 'agy-btn agy-btn-xs agy-btn-primary' }, 'Send to Chat ↵')
+          ui.el('button', { type: 'button', id: 'combine-cancel-btn', className: 'agy-btn agy-btn-ghost' }, 'Cancel'),
+          ui.el('button', { type: 'button', id: 'combine-copy-btn', className: 'agy-btn agy-btn-outline' }, 'Copy'),
+          ui.el('button', { type: 'button', id: 'combine-new-btn', className: 'agy-btn agy-btn-secondary' }, 'New Chat'),
+          ui.el('button', { type: 'button', id: 'combine-send-btn', className: 'agy-btn agy-btn-primary agy-send-button' }, 'Send to Chat ↵')
         )
       );
       doc.body?.appendChild?.(dialogEl);

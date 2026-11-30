@@ -730,8 +730,8 @@
       ui.el(
         'div',
         { className: 'notes-edit-actions' },
-        ui.el('button', { type: 'button', className: 'agy-btn agy-btn-xs agy-btn-ghost', dataset: { editAction: 'cancel' }, onClick: cancelEdit }, 'Cancel'),
-        ui.el('button', { type: 'button', className: 'agy-btn agy-btn-xs agy-btn-primary', dataset: { editAction: 'save' }, onClick: saveEdit }, 'Save')
+        ui.el('button', { type: 'button', className: 'agy-btn agy-btn-ghost', dataset: { editAction: 'cancel' }, onClick: cancelEdit }, 'Cancel'),
+        ui.el('button', { type: 'button', className: 'agy-btn agy-btn-primary agy-send-button', dataset: { editAction: 'save' }, onClick: saveEdit }, 'Save')
       )
     );
     setTimer(() => {
@@ -859,7 +859,7 @@
           'button',
           {
             type: 'button',
-            className: 'agy-btn agy-btn-xs agy-btn-secondary notes-send-btn',
+            className: 'agy-btn agy-btn-secondary notes-send-btn',
             dataset: { action: 'send' },
             title: 'Send to Active Chat',
             onClick: async () => {
@@ -879,7 +879,7 @@
           'button',
           {
             type: 'button',
-            className: 'agy-btn agy-btn-xs agy-btn-outline notes-send-btn',
+            className: 'agy-btn agy-btn-outline notes-send-btn',
             dataset: { action: 'restore' },
             title: 'Restore to Active Stash',
             onClick: async () => {
@@ -1307,7 +1307,7 @@
             {
               type: 'button',
               id: 'clear-sent-btn',
-              className: 'agy-btn agy-btn-xs agy-btn-ghost',
+              className: 'agy-btn agy-btn-ghost',
               onClick: async () => {
                 try {
                   await Notes.mutate('stash-clear-sent', {
@@ -1394,13 +1394,13 @@
         'div',
         { className: 'notes-composer-main' },
         composerInput,
-        ui.el('button', { type: 'submit', id: 'stash-composer-submit', className: 'agy-btn agy-btn-xs agy-btn-primary notes-composer-inline-submit' }, 'Stash')
+        ui.el('button', { type: 'submit', id: 'stash-composer-submit', className: 'agy-btn agy-btn-primary agy-send-button notes-composer-inline-submit' }, 'Stash')
       ),
       ui.el(
         'div',
         { className: 'notes-composer-footer' },
         ui.el('div', { className: 'notes-composer-footer-left' }, composerTargetBtn, composerColorBtn, composerHint),
-        ui.el('button', { type: 'submit', id: 'stash-composer-footer-submit', className: 'agy-btn agy-btn-xs agy-btn-primary' }, 'Stash')
+        ui.el('button', { type: 'submit', id: 'stash-composer-footer-submit', className: 'agy-btn agy-btn-primary agy-send-button' }, 'Stash')
       )
     );
 
@@ -1457,9 +1457,9 @@
 
     const cardList = ui.el('div', { id: 'card-list', className: 'notes-card-list' });
     const batchCount = ui.el('span', { id: 'batch-count', className: 'agy-count-pill' }, '0 selected');
-    const batchClearBtn = ui.el('button', { type: 'button', id: 'batch-clear-btn', className: 'agy-btn agy-btn-xs agy-btn-ghost' }, 'Clear');
-    const batchCopyBtn = ui.el('button', { type: 'button', id: 'batch-copy-btn', className: 'agy-btn agy-btn-xs agy-btn-outline' }, 'Copy');
-    const batchCombineBtn = ui.el('button', { type: 'button', id: 'batch-combine-btn', className: 'agy-btn agy-btn-xs agy-btn-primary' }, 'Combine ↵');
+    const batchClearBtn = ui.el('button', { type: 'button', id: 'batch-clear-btn', className: 'agy-btn agy-btn-ghost' }, 'Clear');
+    const batchCopyBtn = ui.el('button', { type: 'button', id: 'batch-copy-btn', className: 'agy-btn agy-btn-outline' }, 'Copy');
+    const batchCombineBtn = ui.el('button', { type: 'button', id: 'batch-combine-btn', className: 'agy-btn agy-btn-primary agy-send-button' }, 'Combine ↵');
     const batchBar = ui.el(
       'div',
       { id: 'batch-bar', className: 'agy-banner accent notes-batch-bar hidden' },

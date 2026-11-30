@@ -51,14 +51,14 @@ Nested CSS `@container` contexts (`notes-pane`, `stash-pane`, `stash-card`, `sta
 | Container Size | Layout Adaptation |
 | --- | --- |
 | `240px–519px` width (Aux Pane) | Compact 2-row Stash filter bar (`Project \| Chat \| All` + `Active \| Sent` above search) and hover-disclosed card actions |
-| `<= 260px` height (Hangar Split) | `30px` chrome bar and collapsible `[🔍]` + `[Sent]` Stash filter bar alongside the 1-row composer |
+| `<= 260px` height (Hangar Split) | `32px` chrome bar and collapsible `[🔍]` + `[Sent]` Stash filter bar alongside the 1-row composer |
 | `>= 380px` Card width (`stash-card`) | Keeps secondary card actions (`🎨 ↗ 📋 ✏️`) persistently visible without truncating conversation chips |
 | `>= 520px` Stash width | Single-row Stash filter controls (`Project \| Chat \| All` + search + `Active \| Sent`) |
 | `>= 620px` Stash width | Unlocks `Grid \| List` toggle with full-width `minmax(280px, 1fr)` grid (`minmax(320px, 1fr)` at `>= 1080px`) or centered `780px` list |
-| `>= 640px` Scratchpad width | Merges `[Project \| Global] │ Tabs [+]` and `[Saved] [Edit \| Split \| Preview] [⬇]` into one `34px` header |
+| `>= 640px` Scratchpad width | Merges `[Project \| Global] │ Tabs [+]` and `[Saved] [Edit \| Split \| Preview] [⬇]` into one `38px` header |
 | `>= 680px` Scratchpad width | Unlocks side-by-side `Split` preview and centers single-pane prose at `~78ch` |
 | `>= 780px` Stash width | Merges color dots & `#tag` filter strip inline into the filter row |
-| `>= 860px` width (Maximized) | Unlocks **Workbench** mode: side-by-side **Stash + Scratchpad** separated by a draggable `<agy-split-sash>` |
+| `>= 860px` width (Maximized) | Unlocks **Split \| Stash \| Scratchpad** switcher: side-by-side **Stash + Scratchpad** separated by a draggable `<agy-split-sash>` |
 
 ### 4. Opt-In Agent MCP & Privacy
 MCP is **off by default** (`mcpRead: false`, `mcpWrite: false`, `disabled: true` in `mcp_config.json`), consuming **`0` context tokens** until explicitly enabled in `⚙` Settings or via `setup.mjs`:

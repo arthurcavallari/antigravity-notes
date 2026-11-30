@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import {
   FallbackResponse, createSidecarApp, exitWithLanguageServer, extractConversationId, setupSidecarServer,
 } from 'antigravity-sidecar-kit';
+import { resolveHostTheme } from 'antigravity-sidecar-kit/theme';
 import { DEFAULT_PORT, SIDECAR_ID, UI_DIR, createInitialState, resolveNotesDataDir } from './lib/constants.mjs';
 import { createContextResolver } from './lib/context-resolver.mjs';
 import { createDispatcher } from './lib/dispatcher.mjs';
@@ -84,6 +85,7 @@ export function createNotesServer(rawOpts = {}) {
     }
   }), 'POST');
   app.api('/api/context', guardApi(async (data) => jsonRes({ ok: true, ...(await contextResolver.resolveContext(data || {})) }, 200)), 'POST');
+  app.api('/api/theme', guardApi(async () => jsonRes({ ok: true, ...resolveHostTheme() }, 200)), 'POST');
   const runSafe = (fn) => guardApi(async (data) => {
     try {
       return jsonRes(await fn(data || {}), 200);

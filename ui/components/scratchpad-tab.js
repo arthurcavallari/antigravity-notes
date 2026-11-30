@@ -922,7 +922,7 @@
     const addInlineBtn = ui.el('button', {
       type: 'button',
       id: 'pad-add-btn',
-      className: 'agy-btn agy-btn-xs agy-btn-ghost has-icon notes-pad-add-inline',
+      className: 'agy-btn agy-btn-ghost has-icon notes-pad-add-inline',
       title: 'Add another named pad',
       innerHTML: `${ui.iconSvg('add', 14)}<span class="notes-pad-add-label">Pad</span>`,
     });
@@ -949,7 +949,7 @@
       {
         type: 'button',
         id: 'pad-to-stash-btn',
-        className: 'agy-btn agy-btn-xs agy-btn-secondary',
+        className: 'agy-btn agy-btn-secondary',
         title: 'Promote selection to Stash',
       },
       '→ Stash'
@@ -959,7 +959,7 @@
       {
         type: 'button',
         id: 'pad-send-sel-btn',
-        className: 'agy-btn agy-btn-xs agy-btn-primary',
+        className: 'agy-btn agy-btn-primary agy-send-button',
         title: 'Send selection to Active Chat',
       },
       'Send ↵'
