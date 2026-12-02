@@ -127,7 +127,7 @@ describe('hub-manifest.json, sidecar.json & package-lock.json alignment', () => 
     assert.equal(lock.version, pkg.version);
     assert.equal(lock.lockfileVersion, 3);
     assert.equal(pkg.scripts?.prepare, 'git config core.hooksPath .githooks || true');
-    assert.equal(pkg.dependencies['antigravity-sidecar-kit'], '^1.11.0');
+    assert.equal(pkg.dependencies['antigravity-sidecar-kit'], '^1.11.1');
     assert.equal(lock.packages?.['']?.version, pkg.version);
     assert.match(lock.packages?.['node_modules/antigravity-sidecar-kit']?.version || '', /^1\.(?:1[1-9]|[2-9]\d)\./);
     assert.match(installedKitPkg.version || '', /^1\.(?:1[1-9]|[2-9]\d)\./);

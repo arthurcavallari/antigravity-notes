@@ -55,7 +55,7 @@
     "hangar"
   ],
   "dependencies": {
-    "antigravity-sidecar-kit": "^1.11.0"
+    "antigravity-sidecar-kit": "^1.11.1"
   },
   "devDependencies": {
     "linkedom": "^0.18.15"
