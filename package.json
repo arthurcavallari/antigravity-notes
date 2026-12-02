@@ -55,12 +55,13 @@
     "hangar"
   ],
   "dependencies": {
-    "antigravity-sidecar-kit": "^1.10.0"
+    "antigravity-sidecar-kit": "^1.11.0"
   },
   "devDependencies": {
     "linkedom": "^0.18.15"
   },
   "scripts": {
+    "prepare": "git config core.hooksPath .githooks || true",
     "start": "node server.mjs",
     "setup": "node setup.mjs",
     "uninstall": "node setup.mjs --uninstall",

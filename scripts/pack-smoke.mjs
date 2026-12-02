@@ -10,6 +10,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { hasMachineLocalPath } from 'antigravity-sidecar-kit/scanner';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
@@ -20,13 +21,29 @@ const run = (cmd, cwd) =>
 
 try {
   const [{ filename }] = JSON.parse(run(`npm pack --json --pack-destination "${work}"`, ROOT));
+  const localKitDir = join(ROOT, 'node_modules', 'antigravity-sidecar-kit');
+  let overrides;
+  if (existsSync(join(localKitDir, 'package.json'))) {
+    const [{ filename: kitFilename }] = JSON.parse(
+      run(`npm pack --ignore-scripts --json --pack-destination "${work}"`, localKitDir)
+    );
+    overrides = { 'antigravity-sidecar-kit': pathToFileURL(join(work, kitFilename)).href };
+  }
   const appDir = join(work, 'app');
   mkdirSync(appDir, { recursive: true });
-  writeFileSync(join(appDir, 'package.json'), JSON.stringify({ name: 'notes-smoke', private: true, type: 'module' }));
+  writeFileSync(
+    join(appDir, 'package.json'),
+    JSON.stringify({
+      name: 'notes-smoke',
+      private: true,
+      type: 'module',
+      ...(overrides ? { overrides } : {}),
+    })
+  );
   run(`npm install --no-audit --no-fund "${join(work, filename)}"`, appDir);
 
   const installed = join(appDir, 'node_modules', pkg.name);
-  for (const excluded of ['test', 'scripts', 'docs', '.github']) {
+  for (const excluded of ['test', 'scripts', 'docs', '.github', '.githooks']) {
     assert.equal(existsSync(join(installed, excluded)), false, `${excluded}/ must not be published`);
   }
 
@@ -54,9 +71,12 @@ try {
     assert.equal(existsSync(join(installed, rel)), true, `${rel} must be published`);
   }
   const packedSidecarRaw = readFileSync(join(installed, 'sidecar.json'), 'utf8');
-  assert.doesNotMatch(packedSidecarRaw, /Users|[A-Za-z]:\//, 'Packed sidecar.json leaked local path');
+  assert.equal(hasMachineLocalPath(packedSidecarRaw), false, 'Packed sidecar.json leaked local path');
   const packedSidecar = JSON.parse(packedSidecarRaw);
-  assert.deepEqual(packedSidecar.agent_permissions?.workspace_uris ?? [], []);
+  assert.deepEqual(
+    packedSidecar.agent_permissions?.workspace_uris ?? packedSidecar.agentPermissions?.workspaceUris ?? [],
+    []
+  );
 
   for (const binName of Object.keys(pkg.bin)) {
     const binWin = join(appDir, 'node_modules', '.bin', `${binName}.cmd`);

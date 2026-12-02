@@ -1,0 +1,4 @@
+#!/usr/bin/env sh
+if [ "$3" = "1" ] && git diff-tree -r --name-only --no-commit-id "$1" "$2" 2>/dev/null | node -e 'const fs=require("node:fs");const lines=fs.readFileSync(0,"utf8").split(/\r?\n/);process.exit(lines.includes("package-lock.json")||lines.includes("package.json")?0:1);'; then
+  npm ci --no-audit --no-fund || npm install --no-audit --no-fund
+fi
