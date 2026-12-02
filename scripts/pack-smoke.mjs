@@ -73,10 +73,13 @@ try {
   const packedSidecarRaw = readFileSync(join(installed, 'sidecar.json'), 'utf8');
   assert.equal(hasMachineLocalPath(packedSidecarRaw), false, 'Packed sidecar.json leaked local path');
   const packedSidecar = JSON.parse(packedSidecarRaw);
-  assert.deepEqual(
-    packedSidecar.agent_permissions?.workspace_uris ?? packedSidecar.agentPermissions?.workspaceUris ?? [],
-    []
-  );
+  const hasPackedWsUris = [
+    packedSidecar?.agent_permissions?.workspace_uris,
+    packedSidecar?.agentPermissions?.workspaceUris,
+    packedSidecar?.agent_permissions?.workspaceUris,
+    packedSidecar?.agentPermissions?.workspace_uris,
+  ].some((u) => (Array.isArray(u) ? u.length > 0 : Boolean(u)));
+  assert.equal(hasPackedWsUris, false, 'Packed sidecar.json must have empty workspace_uris');
 
   for (const binName of Object.keys(pkg.bin)) {
     const binWin = join(appDir, 'node_modules', '.bin', `${binName}.cmd`);

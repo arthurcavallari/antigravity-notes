@@ -10,17 +10,34 @@ import { hasMachineLocalPath } from 'antigravity-sidecar-kit/scanner';
 import { lintPluginOrSidecar, validateHubManifest, validateSidecarJson } from 'antigravity-sidecar-kit/validator';
 import { validateRepoManifests } from '../scripts/validate-manifest.mjs';
 
+const GIT_ENV_KEYS = [
+  'GIT_DIR',
+  'GIT_WORK_TREE',
+  'GIT_INDEX_FILE',
+  'GIT_COMMON_DIR',
+  'GIT_OBJECT_DIRECTORY',
+  'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+];
+function stripGitEnv(baseEnv = process.env) {
+  const next = { ...baseEnv };
+  for (const k of GIT_ENV_KEYS) delete next[k];
+  return next;
+}
+
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const readJson = (rel) => JSON.parse(readFileSync(join(REPO_ROOT, rel), 'utf8'));
 const readCommittedRaw = (rel) => {
   if (process.env.CI) return readFileSync(join(REPO_ROOT, rel), 'utf8');
+  const cleanGitEnv = stripGitEnv(process.env);
   try {
     const staged = execFileSync('git', ['diff', '--cached', '--name-only', '--diff-filter=ACMR', '--', rel], {
       cwd: REPO_ROOT,
+      env: cleanGitEnv,
       encoding: 'utf8',
     }).trim();
     return execFileSync('git', ['show', staged ? `:${rel}` : `HEAD:${rel}`], {
       cwd: REPO_ROOT,
+      env: cleanGitEnv,
       encoding: 'utf8',
     });
   } catch {
@@ -132,6 +149,16 @@ describe('hub-manifest.json, sidecar.json & package-lock.json alignment', () => 
       assert.equal(res.valid, false);
       assert.ok(res.errors.some((e) => /workspace_uris/i.test(e.message)));
 
+      // Mixed snake_case [] + camelCase non-empty must not be bypassed by ?? short-circuiting
+      const mixedSidecar = {
+        ...baseSidecar,
+        agent_permissions: { workspace_uris: [] },
+        agentPermissions: { workspaceUris: ['workspace-a'] },
+      };
+      const mixedRes = validateRepoManifests(tmp, { sidecarRaw: JSON.stringify(mixedSidecar, null, 2) });
+      assert.equal(mixedRes.valid, false);
+      assert.ok(mixedRes.errors.some((e) => /workspace_uris/i.test(e.message)));
+
       for (const safeDescription of [
         'Docs at https://github.com/Users/example/notes',
         'Built for Power Users and teams',
@@ -197,30 +224,46 @@ describe('hub-manifest.json, sidecar.json & package-lock.json alignment', () => 
       writeFileSync(join(tmp, 'sidecar.json'), cleanSidecarRaw, 'utf8');
       writeFileSync(join(tmp, 'README.md'), '# Notes\n', 'utf8');
 
-      execFileSync('git', ['init'], { cwd: tmp, stdio: 'pipe' });
-      execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: tmp, stdio: 'pipe' });
-      execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: tmp, stdio: 'pipe' });
-      execFileSync('git', ['config', 'core.hooksPath', '.githooks'], { cwd: tmp, stdio: 'pipe' });
-      execFileSync('git', ['add', '.'], { cwd: tmp, stdio: 'pipe' });
-      execFileSync('git', ['commit', '-m', 'initial clean commit'], { cwd: tmp, stdio: 'pipe' });
+      const cleanGitEnv = { ...process.env };
+      for (const k of [
+        'GIT_DIR',
+        'GIT_WORK_TREE',
+        'GIT_INDEX_FILE',
+        'GIT_COMMON_DIR',
+        'GIT_OBJECT_DIRECTORY',
+        'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+      ]) {
+        delete cleanGitEnv[k];
+      }
+      const git = (args) => execFileSync('git', args, { cwd: tmp, env: cleanGitEnv, stdio: 'pipe' });
+
+      git(['init']);
+      git(['config', 'commit.gpgsign', 'false']);
+      git(['config', 'user.name', 'Test User']);
+      git(['config', 'user.email', 'test@example.com']);
+      git(['config', 'core.hooksPath', '.githooks']);
+      git(['add', '.']);
+      git(['commit', '-m', 'initial clean commit']);
 
       // Unstaged-dirty sidecar.json must NOT block unrelated commits
       const dirtySidecar = JSON.parse(cleanSidecarRaw);
       dirtySidecar.agent_permissions = { workspace_uris: ['file:///c:/Users/dev/live-ws'] };
       writeFileSync(join(tmp, 'sidecar.json'), `${JSON.stringify(dirtySidecar, null, 2)}\n`, 'utf8');
       writeFileSync(join(tmp, 'README.md'), '# Notes v2\n', 'utf8');
-      execFileSync('git', ['add', 'README.md'], { cwd: tmp, stdio: 'pipe' });
+      git(['add', 'README.md']);
 
       const unstagedCommit = spawnSync('git', ['commit', '-m', 'unrelated commit with unstaged dirty sidecar.json'], {
         cwd: tmp,
+        env: cleanGitEnv,
         encoding: 'utf8',
       });
       assert.equal(unstagedCommit.status, 0, unstagedCommit.stderr);
 
       // Staging dirty sidecar.json MUST block commit
-      execFileSync('git', ['add', 'sidecar.json'], { cwd: tmp, stdio: 'pipe' });
+      git(['add', 'sidecar.json']);
       const blockedCommit = spawnSync('git', ['commit', '-m', 'accidental dirty sidecar commit'], {
         cwd: tmp,
+        env: cleanGitEnv,
         encoding: 'utf8',
       });
       assert.notEqual(blockedCommit.status, 0);

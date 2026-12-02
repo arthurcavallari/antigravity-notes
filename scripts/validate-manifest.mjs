@@ -44,9 +44,13 @@ export function validateRepoManifests(repoRoot = REPO_ROOT, { sidecarRaw } = {})
   const errors = [...sidecarResult.errors, ...hubResult.errors];
   const warnings = [...sidecarResult.warnings, ...hubResult.warnings];
 
-  const workspaceUris =
-    sidecarJson?.agent_permissions?.workspace_uris ?? sidecarJson?.agentPermissions?.workspaceUris;
-  if (Array.isArray(workspaceUris) && workspaceUris.length > 0) {
+  const hasWorkspaceUris = [
+    sidecarJson?.agent_permissions?.workspace_uris,
+    sidecarJson?.agentPermissions?.workspaceUris,
+    sidecarJson?.agent_permissions?.workspaceUris,
+    sidecarJson?.agentPermissions?.workspace_uris,
+  ].some((u) => (Array.isArray(u) ? u.length > 0 : Boolean(u)));
+  if (hasWorkspaceUris) {
     errors.push({
       ruleId: 'SIDECAR-DRIFT-04',
       severity: 'error',
