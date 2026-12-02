@@ -21,14 +21,6 @@ const run = (cmd, cwd) =>
 
 try {
   const [{ filename }] = JSON.parse(run(`npm pack --json --pack-destination "${work}"`, ROOT));
-  const localKitDir = join(ROOT, 'node_modules', 'antigravity-sidecar-kit');
-  let overrides;
-  if (existsSync(join(localKitDir, 'package.json'))) {
-    const [{ filename: kitFilename }] = JSON.parse(
-      run(`npm pack --ignore-scripts --json --pack-destination "${work}"`, localKitDir)
-    );
-    overrides = { 'antigravity-sidecar-kit': pathToFileURL(join(work, kitFilename)).href };
-  }
   const appDir = join(work, 'app');
   mkdirSync(appDir, { recursive: true });
   writeFileSync(
@@ -37,7 +29,6 @@ try {
       name: 'notes-smoke',
       private: true,
       type: 'module',
-      ...(overrides ? { overrides } : {}),
     })
   );
   run(`npm install --no-audit --no-fund "${join(work, filename)}"`, appDir);
