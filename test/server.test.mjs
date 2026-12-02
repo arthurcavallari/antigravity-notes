@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer as createHttpServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -7,6 +8,7 @@ import { describe, it } from 'node:test';
 import { runSidecarSetup } from 'antigravity-sidecar-kit/setup';
 import { writeJsonAtomic } from 'antigravity-sidecar-kit/state-sync';
 import { DEFAULT_PORT, MAX_PAD_BYTES, REPO_ROOT, createInitialState } from '../lib/constants.mjs';
+import { createContextResolver } from '../lib/context-resolver.mjs';
 import { MCP_SERVER_NAME } from '../lib/mcp-config.mjs';
 import { READ_TOOL_NAMES, WRITE_TOOL_NAMES } from '../lib/mcp-tools.mjs';
 import { applyNotesAction } from '../lib/notes-store.mjs';
@@ -490,6 +492,87 @@ describe('server.mjs — createNotesServer routes, auth, SSE, 1 MiB payloads & g
       stateSync.stop();
       await app.close();
       rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('isolates createNotesServer from live Language Server RPCs when callLsRpcFn is omitted or null even with ANTIGRAVITY_LS_ADDRESS set', async () => {
+    let lsConnections = 0;
+    const lsProbe = createHttpServer((_req, res) => {
+      res.statusCode = 500;
+      res.end();
+    });
+    lsProbe.on('connection', () => {
+      lsConnections += 1;
+    });
+    await new Promise((resolve) => lsProbe.listen(0, '127.0.0.1', resolve));
+    const lsProbePort = lsProbe.address().port;
+
+    const savedEnv = {
+      ANTIGRAVITY_AGENT: process.env.ANTIGRAVITY_AGENT,
+      ANTIGRAVITY_LS_ADDRESS: process.env.ANTIGRAVITY_LS_ADDRESS,
+      ANTIGRAVITY_CSRF_TOKEN: process.env.ANTIGRAVITY_CSRF_TOKEN,
+    };
+    process.env.ANTIGRAVITY_AGENT = '';
+    process.env.ANTIGRAVITY_LS_ADDRESS = `127.0.0.1:${lsProbePort}`;
+    process.env.ANTIGRAVITY_CSRF_TOKEN = 'probe-csrf-token';
+
+    const token = 'iso-tok';
+    const srvDefault = createNotesServer({
+      env: { ANTIGRAVITY_LS_ADDRESS: '127.0.0.1:9', ANTIGRAVITY_CSRF_TOKEN: 'tok' },
+      port: 0,
+      uiToken: token,
+    });
+    const srvNull = createNotesServer({
+      callLsRpcFn: null,
+      env: { ANTIGRAVITY_LS_ADDRESS: `127.0.0.1:${lsProbePort}`, ANTIGRAVITY_CSRF_TOKEN: 'tok' },
+      port: 0,
+      uiToken: token,
+    });
+
+    try {
+      const startedAt = Date.now();
+      const httpDefault = await srvDefault.app.run();
+      const baseDefault = `http://127.0.0.1:${httpDefault.address().port}`;
+      const ctxDefault = await postJson(
+        baseDefault,
+        '/api/context',
+        {
+          conversationId: '11111111-2222-3333-4444-555555555555',
+          workspaceUris: ['file:///C%3A/Users/dev/isolated-notes/'],
+        },
+        token
+      );
+      const elapsedMs = Date.now() - startedAt;
+
+      assert.equal(ctxDefault.status, 200);
+      assert.equal(ctxDefault.json?.ok, true);
+      assert.equal(ctxDefault.json?.workspacePath, 'c:/Users/dev/isolated-notes');
+      assert.equal(ctxDefault.json?.conversationTitle, '');
+      assert.equal(lsConnections, 0, 'createNotesServer (omitted callLsRpcFn in test mode) must not connect to LS');
+      assert.ok(elapsedMs < 1000, `Expected immediate /api/context resolution, took ${elapsedMs}ms`);
+
+      const httpNull = await srvNull.app.run();
+      const baseNull = `http://127.0.0.1:${httpNull.address().port}`;
+      const ctxNull = await postJson(baseNull, '/api/context', { conversationId: '' }, token);
+      assert.equal(ctxNull.status, 200);
+      assert.equal(ctxNull.json?.ok, true);
+      assert.equal(ctxNull.json?.workspaceName, 'Global');
+      assert.equal(lsConnections, 0, 'createNotesServer ({ callLsRpcFn: null }) must not connect to LS');
+
+      const directDisabled = createContextResolver({ callRpc: null });
+      const directCtx = await directDisabled.resolveContext({ conversationId: '22222222-3333-4444-5555-666666666666' });
+      assert.equal(directCtx.conversationTitle, '');
+      assert.equal(lsConnections, 0, 'createContextResolver ({ callRpc: null }) must not connect to LS');
+    } finally {
+      for (const [k, v] of Object.entries(savedEnv)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+      srvDefault.stateSync.stop();
+      srvNull.stateSync.stop();
+      await srvDefault.app.close();
+      await srvNull.app.close();
+      await new Promise((resolve) => lsProbe.close(resolve));
     }
   });
 });

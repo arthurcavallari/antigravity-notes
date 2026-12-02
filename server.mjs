@@ -48,7 +48,7 @@ export function createNotesServer(rawOpts = {}) {
   const callLsRpcFn = opts.callLsRpcFn !== undefined ? opts.callLsRpcFn : (isMain ? undefined : null);
   const port = opts.port ?? (Number(env.ANTIGRAVITY_SIDECAR_WEB_PORT) || (isMain ? DEFAULT_PORT : 0));
   const app = opts.app || createSidecarApp({ port, uiToken, bodyLimitBytes: opts.bodyLimitBytes ?? MAX_HTTP_BODY_BYTES });
-  const contextResolver = createContextResolver({ ...(typeof opts.callLsRpcFn === 'function' ? { callLsRpcFn: opts.callLsRpcFn } : {}), ...(typeof opts.getSummariesFn === 'function' ? { getSummariesFn: opts.getSummariesFn } : {}), ...(opts.rpcCache ? { rpcCache: opts.rpcCache } : {}), projectsDir: opts.projectsDir ?? (isMain ? undefined : '') });
+  const contextResolver = createContextResolver({ ...(callLsRpcFn !== undefined ? { callLsRpcFn } : {}), ...(typeof opts.getSummariesFn === 'function' ? { getSummariesFn: opts.getSummariesFn } : {}), ...(opts.rpcCache ? { rpcCache: opts.rpcCache } : {}), projectsDir: opts.projectsDir ?? (isMain ? undefined : '') });
   const dispatcher = createDispatcher({ agentApiFn: opts.agentApiFn, lookupConversationTitle: contextResolver.lookupConversationTitle, env });
   const exporter = createExporter({ execFileFn: opts.execFileFn, downloadsDir: opts.downloadsDir, platform: opts.platform, env });
   let stateSync = null;

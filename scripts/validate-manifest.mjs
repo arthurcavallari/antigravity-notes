@@ -7,6 +7,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { readJsonSafe } from 'antigravity-sidecar-kit/config';
+import { hasMachineLocalPath } from 'antigravity-sidecar-kit/scanner';
 import { validateHubManifest, validateSidecarJson } from 'antigravity-sidecar-kit/validator';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -43,9 +44,13 @@ export function validateRepoManifests(repoRoot = REPO_ROOT, { sidecarRaw } = {})
   const errors = [...sidecarResult.errors, ...hubResult.errors];
   const warnings = [...sidecarResult.warnings, ...hubResult.warnings];
 
-  const workspaceUris =
-    sidecarJson?.agent_permissions?.workspace_uris ?? sidecarJson?.agentPermissions?.workspaceUris;
-  if (Array.isArray(workspaceUris) && workspaceUris.length > 0) {
+  const hasWorkspaceUris = [
+    sidecarJson?.agent_permissions?.workspace_uris,
+    sidecarJson?.agentPermissions?.workspaceUris,
+    sidecarJson?.agent_permissions?.workspaceUris,
+    sidecarJson?.agentPermissions?.workspace_uris,
+  ].some((u) => (Array.isArray(u) ? u.length > 0 : Boolean(u)));
+  if (hasWorkspaceUris) {
     errors.push({
       ruleId: 'SIDECAR-DRIFT-04',
       severity: 'error',
@@ -53,7 +58,7 @@ export function validateRepoManifests(repoRoot = REPO_ROOT, { sidecarRaw } = {})
       message: 'sidecar.json "agent_permissions.workspace_uris" must be empty ([]) in repository and release manifests.',
     });
   }
-  if (typeof resolvedSidecarRaw === 'string' && /Users|[A-Za-z]:\//.test(resolvedSidecarRaw)) {
+  if (typeof resolvedSidecarRaw === 'string' && hasMachineLocalPath(resolvedSidecarRaw)) {
     errors.push({
       ruleId: 'SIDECAR-DRIFT-04',
       severity: 'error',
