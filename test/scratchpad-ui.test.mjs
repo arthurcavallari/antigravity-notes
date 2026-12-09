@@ -928,7 +928,7 @@ describe('Task 7 — Fix Round 1 Regressions (Pre-Ensure Flush, Save Failure Rec
       ],
     });
     try {
-      const { win, doc, stateSync } = env;
+      const { win, doc } = env;
       doc.getElementById('tab-scratchpad').click();
       await flushAsync();
 
@@ -1208,7 +1208,7 @@ describe('Task 7 — Fix Round 1 Regressions (Pre-Ensure Flush, Save Failure Rec
   it('translates cryptic HTTP status codes (405, 401, 502) and network failures into actionable user-facing error messages', async () => {
     const env = await createScratchpadTestEnv();
     try {
-      const { win, doc, stateSync } = env;
+      const { win, doc } = env;
       doc.getElementById('tab-scratchpad').click();
       await flushAsync();
 

@@ -201,7 +201,7 @@
           triggerStubFallback();
           throw err;
         }
-        if (inst && inst.readyState === 2) {
+        if (inst.readyState === 2) {
           triggerStubFallback();
         }
         return inst;
@@ -278,7 +278,7 @@
       startStatePoller();
       return;
     }
-    if (es && es.readyState === 2) {
+    if (es.readyState === 2) {
       try {
         es.close?.();
       } catch {}
