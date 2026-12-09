@@ -6,7 +6,14 @@ import {
   FallbackResponse, createSidecarApp, exitWithLanguageServer, extractConversationId, setupSidecarServer,
 } from 'antigravity-sidecar-kit';
 import { resolveHostTheme } from 'antigravity-sidecar-kit/theme';
-import { DEFAULT_PORT, SIDECAR_ID, UI_DIR, createInitialState, resolveNotesDataDir } from './lib/constants.mjs';
+import {
+  DEFAULT_PORT,
+  SIDECAR_ID,
+  UI_DIR,
+  createInitialState,
+  hasCustomHomeOverride,
+  resolveNotesDataDir,
+} from './lib/constants.mjs';
 import { createContextResolver } from './lib/context-resolver.mjs';
 import { createDispatcher } from './lib/dispatcher.mjs';
 import { createExporter } from './lib/exporter.mjs';
@@ -41,20 +48,51 @@ const isMain = (() => {
 
 export function createNotesServer(rawOpts = {}) {
   const opts = isObj(rawOpts) ? rawOpts : {};
-  const env = isObj(opts.env) ? opts.env : process.env;
+  const hasExplicitEnv = isObj(opts.env);
+  const env = hasExplicitEnv ? opts.env : process.env;
+  const hasCustomProfileEnv = Boolean(
+    env.ANTIGRAVITY_SIDECAR_APP_DATA_DIR
+    || env.ANTIGRAVITY_APP_DATA_DIR
+    || env.ANTIGRAVITY_EXECUTABLE_DATA_DIR
+    || env.ANTIGRAVITY_NOTES_DATA_DIR
+    || hasCustomHomeOverride(env)
+  );
+  const useEnvProfilePaths = isMain || (hasExplicitEnv && hasCustomProfileEnv);
   const uiToken = opts.uiToken !== undefined ? String(opts.uiToken) : String(env.ANTIGRAVITY_SIDECAR_UI_TOKEN || '');
-  const dataDir = opts.dataDir !== undefined ? String(opts.dataDir) : (isMain ? resolveNotesDataDir(env) : '');
-  const mcpConfigPath = opts.mcpConfigPath || (!isMain && dataDir ? join(dataDir, 'mcp_config.json') : undefined);
+  let dataDir = '';
+  if (opts.dataDir !== undefined) {
+    dataDir = String(opts.dataDir);
+  } else if (useEnvProfilePaths) {
+    dataDir = resolveNotesDataDir(env);
+    if (!dataDir) {
+      throw new Error('Cannot resolve Notes data directory: invalid explicit ANTIGRAVITY_* environment variable.');
+    }
+  }
+  const mcpConfigPath = opts.mcpConfigPath || (!useEnvProfilePaths && dataDir ? join(dataDir, 'mcp_config.json') : undefined);
   const callLsRpcFn = opts.callLsRpcFn !== undefined ? opts.callLsRpcFn : (isMain ? undefined : null);
   const port = opts.port ?? (Number(env.ANTIGRAVITY_SIDECAR_WEB_PORT) || (isMain ? DEFAULT_PORT : 0));
   const app = opts.app || createSidecarApp({ port, uiToken, bodyLimitBytes: opts.bodyLimitBytes ?? MAX_HTTP_BODY_BYTES });
-  const contextResolver = createContextResolver({ ...(callLsRpcFn !== undefined ? { callLsRpcFn } : {}), ...(typeof opts.getSummariesFn === 'function' ? { getSummariesFn: opts.getSummariesFn } : {}), ...(opts.rpcCache ? { rpcCache: opts.rpcCache } : {}), projectsDir: opts.projectsDir ?? (isMain ? undefined : '') });
+  const contextResolver = createContextResolver({
+    ...(callLsRpcFn !== undefined ? { callLsRpcFn } : {}),
+    ...(typeof opts.getSummariesFn === 'function' ? { getSummariesFn: opts.getSummariesFn } : {}),
+    ...(opts.rpcCache ? { rpcCache: opts.rpcCache } : {}),
+    ...(useEnvProfilePaths ? { env } : {}),
+    projectsDir: opts.projectsDir ?? (useEnvProfilePaths ? undefined : ''),
+  });
   const dispatcher = createDispatcher({ agentApiFn: opts.agentApiFn, lookupConversationTitle: contextResolver.lookupConversationTitle, env });
   const exporter = createExporter({ execFileFn: opts.execFileFn, downloadsDir: opts.downloadsDir, platform: opts.platform, env });
   let stateSync = null;
   const mutators = createStoreMutators(() => stateSync, async (next, prev) => {
-    if ((next.mcpRead !== prev.mcpRead || next.mcpWrite !== prev.mcpWrite) && (isMain || mcpConfigPath)) {
-      await syncMcpRegistration({ mcpRead: next.mcpRead, mcpWrite: next.mcpWrite, mcpConfigPath, mcpEntryPath: opts.mcpEntryPath, callLsRpcFn });
+    if ((next.mcpRead !== prev.mcpRead || next.mcpWrite !== prev.mcpWrite) && (useEnvProfilePaths || mcpConfigPath)) {
+      await syncMcpRegistration({
+        mcpRead: next.mcpRead,
+        mcpWrite: next.mcpWrite,
+        mcpConfigPath,
+        mcpEntryPath: opts.mcpEntryPath,
+        callLsRpcFn,
+        ...(useEnvProfilePaths ? { env } : {}),
+        ...(useEnvProfilePaths && hasCustomProfileEnv && dataDir ? { dataDir } : {}),
+      });
     }
   });
   stateSync = setupSidecarServer(app, {
@@ -84,6 +122,9 @@ export function createNotesServer(rawOpts = {}) {
       return jsonRes({ ok: false, error: String(err?.message || err) }, err?.code ? 500 : 400);
     }
   }), 'POST');
+  const handleGetState = guardApi(async () => jsonRes({ ok: true, version: stateSync.globalState.currentVersion, state: stateSync.getState() }, 200));
+  app.api('/api/state', handleGetState, 'GET');
+  app.api('/api/state', handleGetState, 'POST');
   app.api('/api/context', guardApi(async (data) => jsonRes({ ok: true, ...(await contextResolver.resolveContext(data || {})) }, 200)), 'POST');
   app.api('/api/theme', guardApi(async () => jsonRes({ ok: true, ...resolveHostTheme() }, 200)), 'POST');
   const runSafe = (fn) => guardApi(async (data) => {

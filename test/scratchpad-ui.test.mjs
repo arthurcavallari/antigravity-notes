@@ -93,7 +93,11 @@ async function createScratchpadTestEnv({
     globalThis.fetch = realFetch;
     globalThis.setTimeout = realSetTimeout;
     globalThis.clearTimeout = realClearTimeout;
+    if (win) {
+      delete win.EventSource;
+    }
     delete globalThis.EventSource;
+    delete globalThis.__AGY_TOKEN__;
     stateSync.stop();
     await app.close();
     rmSync(tmpDir, { recursive: true, force: true });
@@ -1251,6 +1255,416 @@ describe('Task 7 — Fix Round 1 Regressions (Pre-Ensure Flush, Save Failure Rec
       }
 
       win.fetch = origFetch;
+    } finally {
+      await env.cleanup();
+    }
+  });
+});
+
+describe('Antigravity 2.38.0 SafeContentFrame (blob: + PatchedES + __ANTIGRAVITY_SIDECAR_CONFIG__ / __ANTIGRAVITY_SIDECAR_SEARCH__) Compatibility (AN-1.1..AN-1.4)', () => {
+  it('boots cleanly in a blob: SafeContentFrame with PatchedES (readyState=2), seeds __AGY_TOKEN__ for sidecar.fetch API calls, polls /api/state when visible, and never drops reloaded version=1 state after disconnectSse() (AN-1.1, AN-1.2, AN-1.3)', async () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), 'notes-blob-238-'));
+    const dataDir = join(tmpDir, 'data');
+    const mcpConfigPath = join(tmpDir, 'mcp_config.json');
+    const token = 'blob-238-ui-token';
+    const convId = '11111111-2222-3333-4444-555555555555';
+    const sidecarRequests = [];
+    const activeTimers = new Set();
+
+    const { app, stateSync } = createNotesServer({
+      dataDir,
+      port: 0,
+      uiToken: token,
+      mcpConfigPath,
+      callLsRpcFn: async (method) => {
+        if (method === 'GetAllCascadeTrajectories') {
+          return {
+            trajectorySummaries: {
+              [convId]: {
+                summary: 'SafeContentFrame 2.38 Thread',
+                workspaces: [{ workspaceFolderAbsoluteUri: 'file:///C%3A/Users/dev/antigravity-notes/' }],
+              },
+            },
+          };
+        }
+        return { ok: true };
+      },
+    });
+
+    const server = await app.run();
+    const baseUrl = `http://127.0.0.1:${server.address().port}`;
+    let win = null;
+
+    try {
+      const parsed = parseHTML(readFileSync(join(UI_DIR, 'index.html'), 'utf8'));
+      win = parsed.window;
+      const doc = parsed.document;
+      const defineWinProp = (key, value) => {
+        Object.defineProperty(win, key, { configurable: true, writable: true, value });
+      };
+
+      // Simulate blob: SafeContentFrame with empty location.search and origin 'null'
+      Object.defineProperty(win, 'location', {
+        configurable: true,
+        value: {
+          href: `blob:${baseUrl}/23800000-1111-2222-3333-444444444444`,
+          origin: 'null',
+          search: '',
+          pathname: '/23800000-1111-2222-3333-444444444444',
+          protocol: 'blob:',
+        },
+      });
+
+      // Inject 2.38.0 globals (token ONLY in __ANTIGRAVITY_SIDECAR_CONFIG__, conversationId in __ANTIGRAVITY_SIDECAR_SEARCH__ without '?')
+      defineWinProp('__ANTIGRAVITY_SIDECAR_CONFIG__', { token });
+      defineWinProp('__ANTIGRAVITY_SIDECAR_SEARCH__', `hostTheme=dark&conversationId=${convId}`);
+      defineWinProp('parent', { postMessage() {} });
+      defineWinProp('NotesMarkdown', NotesMarkdown);
+      defineWinProp('setTimeout', (fn, ms, ...rest) => {
+        const id = realSetTimeout((...a) => {
+          activeTimers.delete(id);
+          fn(...a);
+        }, ms, ...rest);
+        activeTimers.add(id);
+        return id;
+      });
+      defineWinProp('clearTimeout', (id) => {
+        activeTimers.delete(id);
+        realClearTimeout(id);
+      });
+
+      // Simulate 2.38.0 PatchedES (immediately closed at readyState === 2) + pre-bump 1.11.1 AgyShell (no setTabTitle)
+      defineWinProp(
+        'EventSource',
+        class PatchedES {
+          constructor() {
+            this.readyState = 2;
+          }
+          close() {}
+        }
+      );
+      defineWinProp('AgyShell', {
+        subscribeStateSyncEvents() {
+          throw new Error('Pre-2.38 AgyShell.subscribeStateSyncEvents must not be called in blob: frame');
+        },
+      });
+
+      // Direct window.fetch is not used when window.sidecar.fetch is provided; do NOT auto-inject X-Sidecar-Token here!
+      defineWinProp('fetch', async () => {
+        throw new Error('Expected all requests to route through window.sidecar.fetch with X-Sidecar-Token');
+      });
+      defineWinProp('sidecar', {
+        async getWorkspaceUris() {
+          return ['file:///C%3A/Users/dev/antigravity-notes/'];
+        },
+        onWorkspaceChange() {
+          return () => {};
+        },
+        async fetch(input, init = {}) {
+          const rawUrl = typeof input === 'string' ? input : input.url;
+          const resolved = new URL(rawUrl, baseUrl);
+          const headers = new Headers(init.headers || {});
+          sidecarRequests.push({
+            pathname: resolved.pathname,
+            method: init.method || 'GET',
+            tokenHeader: headers.get('X-Sidecar-Token') || '',
+            bgPollHeader: headers.get('X-Sidecar-Background-Poll') || '',
+          });
+          return realFetch(resolved.href, { ...init, headers });
+        },
+      });
+      defineWinProp('AgyUI', {});
+      defineWinProp('Notes', {});
+
+      attachAgyUI(win, { modules: 'all' });
+      for (const scriptRel of ALL_UI_SCRIPTS) {
+        const runner = new Function('window', 'document', readFileSync(join(UI_DIR, scriptRel), 'utf8'));
+        runner(win, doc);
+      }
+
+      await win.Notes.bootPromise;
+      await flushAsync();
+
+      assert.equal(typeof win.Notes.getEffectiveSearchParams, 'function');
+      assert.equal(win.__AGY_TOKEN__, token, 'Expected core.js to seed __AGY_TOKEN__ for AgyUI.apiCall');
+      assert.equal(win.Notes.state.conversationId, convId);
+      assert.equal(win.Notes.state.conversationTitle, 'SafeContentFrame 2.38 Thread');
+
+      // Initial /api/state poll fired with X-Sidecar-Token and X-Sidecar-Background-Poll: 1
+      const initPoll = sidecarRequests.find((r) => r.pathname === '/api/state');
+      assert.ok(initPoll, 'Expected /api/state fallback poll in blob: SafeContentFrame');
+      assert.equal(initPoll.tokenHeader, token);
+      assert.equal(initPoll.bgPollHeader, '1');
+
+      // Mutate server state directly on backend (version -> 1) and verify poller picks it up
+      await stateSync.mutate('stash-add', {
+        text: 'Live polled card in blob SafeContentFrame #ship',
+        scope: 'workspace',
+        workspacePath: 'c:/Users/dev/antigravity-notes',
+      });
+
+      // Disconnect & reconnect (simulating sidecar-visibility pause -> resume) and ensure poll cache resets cleanly
+      win.dispatchEvent(
+        Object.assign(new win.Event('message'), {
+          source: win.parent,
+          data: { type: 'sidecar-visibility', payload: { visible: false } },
+        })
+      );
+      const countWhileHidden = sidecarRequests.filter((r) => r.pathname === '/api/state').length;
+      await flushAsync();
+      assert.equal(sidecarRequests.filter((r) => r.pathname === '/api/state').length, countWhileHidden);
+
+      win.dispatchEvent(
+        Object.assign(new win.Event('message'), {
+          source: win.parent,
+          data: { type: 'sidecar-visibility', payload: { visible: true } },
+        })
+      );
+      for (let i = 0; i < 40 && win.Notes.state.cards.length === 0; i += 1) {
+        await new Promise((r) => realSetTimeout(r, 10));
+      }
+      assert.equal(win.Notes.state.cards.length, 1);
+      assert.equal(win.Notes.state.cards[0].text, 'Live polled card in blob SafeContentFrame #ship');
+
+      // Simulate server restart / reloaded state that is AGAIN version: 1 with different card text after disconnectSse()
+      win.Notes.disconnectSse();
+      stateSync.globalState.currentState = {
+        ...stateSync.getState(),
+        cards: [
+          {
+            ...stateSync.getState().cards[0],
+            text: 'Reloaded version-1 card after disconnectSse #fix',
+          },
+        ],
+      };
+      stateSync.globalState.currentVersion = 1;
+      win.Notes.connectSse();
+      for (
+        let i = 0;
+        i < 40 && win.Notes.state.cards[0]?.text !== 'Reloaded version-1 card after disconnectSse #fix';
+        i += 1
+      ) {
+        await new Promise((r) => realSetTimeout(r, 10));
+      }
+      assert.equal(
+        win.Notes.state.cards[0].text,
+        'Reloaded version-1 card after disconnectSse #fix',
+        'disconnectSse() must reset cached poll key so reloaded version=1 state is never dropped'
+      );
+    } finally {
+      win?.Notes?.destroy?.();
+      for (const tid of activeTimers) {
+        realClearTimeout(tid);
+      }
+      activeTimers.clear();
+      if (win) {
+        delete win.AgyShell;
+        delete win.EventSource;
+        delete win.__ANTIGRAVITY_SIDECAR_CONFIG__;
+        delete win.__ANTIGRAVITY_SIDECAR_SEARCH__;
+      }
+      delete globalThis.AgyShell;
+      delete globalThis.EventSource;
+      delete globalThis.__ANTIGRAVITY_SIDECAR_CONFIG__;
+      delete globalThis.__ANTIGRAVITY_SIDECAR_SEARCH__;
+      delete globalThis.__AGY_TOKEN__;
+      stateSync.stop();
+      await app.close();
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('reads __ANTIGRAVITY_SIDECAR_SEARCH__ in index.html theme bootstrap when sessionStorage throws SecurityError and falls back to /api/state on non-blob PatchedES (AN-1.1, AN-1.4)', async () => {
+    const htmlSource = readFileSync(join(UI_DIR, 'index.html'), 'utf8');
+    const parsedTheme = parseHTML(htmlSource);
+    const themeWin = parsedTheme.window;
+    const themeDoc = parsedTheme.document;
+    const headBootstrapScript = themeDoc.querySelector('head script:not([src])')?.textContent || '';
+
+    try {
+      Object.defineProperty(themeWin, 'location', {
+        configurable: true,
+        value: { href: 'blob:http://127.0.0.1:52325/theme-test', search: '' },
+      });
+      themeWin.__ANTIGRAVITY_SIDECAR_SEARCH__ = 'hostTheme=light&token=t1';
+      Object.defineProperty(themeWin, 'sessionStorage', {
+        configurable: true,
+        get() {
+          throw new Error('SecurityError: sessionStorage blocked in opaque origin');
+        },
+      });
+      new Function('window', 'document', headBootstrapScript)(themeWin, themeDoc);
+      assert.equal(themeDoc.documentElement.getAttribute('data-theme'), 'light');
+      assert.equal(themeDoc.documentElement.style.colorScheme, 'light');
+
+      // Without hostTheme in search, throwing sessionStorage still degrades cleanly to matchMedia
+      const parsedFallback = parseHTML(htmlSource);
+      const fbWin = parsedFallback.window;
+      const fbDoc = parsedFallback.document;
+      Object.defineProperty(fbWin, 'location', {
+        configurable: true,
+        value: { href: 'blob:http://127.0.0.1:52325/theme-fb', search: '' },
+      });
+      fbWin.__ANTIGRAVITY_SIDECAR_SEARCH__ = '?token=t1';
+      Object.defineProperty(fbWin, 'sessionStorage', {
+        configurable: true,
+        get() {
+          throw new Error('SecurityError: sessionStorage blocked');
+        },
+      });
+      fbWin.matchMedia = () => ({ matches: true });
+      new Function('window', 'document', headBootstrapScript)(fbWin, fbDoc);
+      assert.equal(fbDoc.documentElement.getAttribute('data-theme'), 'light');
+    } finally {
+      delete themeWin.__ANTIGRAVITY_SIDECAR_SEARCH__;
+      delete globalThis.__ANTIGRAVITY_SIDECAR_SEARCH__;
+    }
+
+    // Non-blob URL with PatchedES (readyState === 2) must also fall back to /api/state JSON polling
+    const env = await createScratchpadTestEnv({ enableMockEventSource: false });
+    try {
+      const { win, apiRequests, stateSync } = env;
+      win.EventSource = class PatchedNonBlobES {
+        constructor() {
+          this.readyState = 2;
+        }
+        close() {}
+      };
+      await stateSync.mutate('stash-add', {
+        text: 'Polled over non-blob PatchedES fallback #api',
+        scope: 'workspace',
+        workspacePath: 'c:/Users/dev/antigravity-notes',
+      });
+      win.Notes.connectSse();
+      for (
+        let i = 0;
+        i < 40 && !win.Notes.state.cards.some((c) => c.text === 'Polled over non-blob PatchedES fallback #api');
+        i += 1
+      ) {
+        await new Promise((r) => realSetTimeout(r, 10));
+      }
+      assert.equal(apiRequests.some((r) => r.pathname === '/api/state'), true);
+      assert.equal(
+        win.Notes.state.cards.some((c) => c.text === 'Polled over non-blob PatchedES fallback #api'),
+        true
+      );
+    } finally {
+      await env.cleanup();
+    }
+  });
+
+  it('discards stale in-flight /api/state poll responses that resolve after a newer Notes.mutate("pad-save") completes without regressing editor content or state.version', async () => {
+    const env = await createScratchpadTestEnv({
+      enableMockEventSource: false,
+      seedActions: [
+        {
+          action: 'pad-add',
+          payload: {
+            title: 'Scratchpad',
+            content: 'Stale v1 baseline',
+            scope: 'workspace',
+            workspacePath: 'c:/Users/dev/antigravity-notes',
+          },
+        },
+      ],
+    });
+    try {
+      const { win, doc, stateSync } = env;
+      doc.getElementById('tab-scratchpad').click();
+      await flushAsync();
+
+      const editor = doc.getElementById('pad-editor');
+      const padId = win.Notes.listScopePads()[0].id;
+      assert.equal(editor.value, 'Stale v1 baseline');
+
+      // Install PatchedES (readyState === 2) and gate the first GET /api/state response so we can resolve it AFTER pad-save
+      win.EventSource = class PatchedRaceES {
+        constructor() {
+          this.readyState = 2;
+        }
+        close() {}
+      };
+      const baseWinFetch = win.fetch.bind(win);
+      let releaseStalePoll = null;
+      let gatedOnce = false;
+      let stalePollStarted = false;
+
+      win.fetch = async (input, init = {}) => {
+        const rawUrl = typeof input === 'string' ? input : input.url;
+        if (!gatedOnce && String(rawUrl).startsWith('/api/state')) {
+          gatedOnce = true;
+          const staleResponse = await baseWinFetch(input, init);
+          stalePollStarted = true;
+          await new Promise((resolve) => {
+            releaseStalePoll = resolve;
+          });
+          return staleResponse;
+        }
+        return baseWinFetch(input, init);
+      };
+
+      // 1. Start /api/state poller -> fetches stale snapshot (version before pad-save) and holds it before resolving to pollStateOnce()
+      win.Notes.connectSse();
+      for (let i = 0; i < 40 && !stalePollStarted; i += 1) {
+        await new Promise((r) => realSetTimeout(r, 10));
+      }
+      assert.equal(stalePollStarted, true, 'Expected in-flight GET /api/state to have captured pre-save snapshot');
+
+      // 2. User edits Scratchpad and completes pad-save (advancing state.version and scratchpad content)
+      editor.value = 'Freshly saved v2 scratchpad content';
+      editor.dispatchEvent(new win.Event('input', { bubbles: true }));
+      await win.Notes.flushPendingScratchpadSave();
+      await flushAsync();
+
+      const versionAfterSave = win.Notes.state.version;
+      assert.ok(versionAfterSave >= 2, `Expected state.version >= 2 after pad-save, got ${versionAfterSave}`);
+      assert.equal(editor.value, 'Freshly saved v2 scratchpad content');
+      assert.equal(win.Notes.listScopePads().find((p) => p.id === padId)?.content, 'Freshly saved v2 scratchpad content');
+
+      // 3. Now release the older in-flight GET /api/state response -> must NOT overwrite newer content or regress version!
+      releaseStalePoll();
+      await flushAsync(12);
+
+      assert.equal(
+        win.Notes.state.version,
+        versionAfterSave,
+        'Stale in-flight /api/state response must not regress Notes.state.version'
+      );
+      assert.equal(
+        win.Notes.listScopePads().find((p) => p.id === padId)?.content,
+        'Freshly saved v2 scratchpad content',
+        'Stale in-flight /api/state response must not overwrite newer scratchpad state'
+      );
+      assert.equal(
+        editor.value,
+        'Freshly saved v2 scratchpad content',
+        'Stale in-flight /api/state response must not overwrite #pad-editor.value'
+      );
+
+      // 4. Simulate background fixed-port server restart resetting server version back to 1 WITHOUT disconnectSse()
+      stateSync.globalState.currentState = {
+        ...stateSync.getState(),
+        scratchpads: stateSync.getState().scratchpads.map((p) =>
+          p.id === padId ? { ...p, content: 'Post-restart v1 scratchpad content' } : p
+        ),
+      };
+      stateSync.globalState.currentVersion = 1;
+
+      // Trigger visibilitychange hidden -> visible (without disconnectSse!) to fire next pollStateOnce() immediately
+      Object.defineProperty(doc, 'hidden', { configurable: true, value: true });
+      doc.dispatchEvent(new win.Event('visibilitychange'));
+      Object.defineProperty(doc, 'hidden', { configurable: true, value: false });
+      doc.dispatchEvent(new win.Event('visibilitychange'));
+
+      for (let i = 0; i < 40 && editor.value !== 'Post-restart v1 scratchpad content'; i += 1) {
+        await new Promise((r) => realSetTimeout(r, 10));
+      }
+      assert.equal(
+        win.Notes.state.version,
+        1,
+        'Background server restart back to version=1 without disconnectSse() must be applied'
+      );
+      assert.equal(editor.value, 'Post-restart v1 scratchpad content');
     } finally {
       await env.cleanup();
     }

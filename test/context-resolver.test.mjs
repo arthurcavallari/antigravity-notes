@@ -527,4 +527,80 @@ describe('lookupConversationTitle, 3_000ms cache TTL, invalidation & graceful RP
       rmSync(projDir, { recursive: true, force: true });
     }
   });
+
+  it('defaults projectsDir from ANTIGRAVITY_SIDECAR_APP_DATA_DIR / ANTIGRAVITY_APP_DATA_DIR via options.env and fails closed on invalid explicit env (AN-2.1)', async () => {
+    const { mkdirSync, mkdtempSync, rmSync, writeFileSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+
+    const tmpRoot = mkdtempSync(join(tmpdir(), 'notes-ctx-appdata-'));
+    try {
+      const sidecarAppData = join(tmpRoot, 'profile-238');
+      const fallbackHome = join(tmpRoot, 'fake-home');
+      mkdirSync(join(sidecarAppData, 'projects'), { recursive: true });
+      mkdirSync(join(fallbackHome, '.gemini', 'antigravity', 'projects'), { recursive: true });
+
+      writeFileSync(
+        join(sidecarAppData, 'projects', 'p238.json'),
+        JSON.stringify({
+          id: 'p238',
+          name: 'Profile 2.38 Project',
+          projectResources: {
+            resources: [{ gitFolder: { folderUri: 'file:///c%3A/Users/dev/IdeaProjects/profile-repo' } }],
+          },
+        }),
+        'utf8'
+      );
+      writeFileSync(
+        join(fallbackHome, '.gemini', 'antigravity', 'projects', 'phome.json'),
+        JSON.stringify({
+          id: 'p238',
+          name: 'WRONG Home Fallback Project',
+          projectResources: {
+            resources: [{ gitFolder: { folderUri: 'file:///c%3A/Users/dev/IdeaProjects/profile-repo' } }],
+          },
+        }),
+        'utf8'
+      );
+
+      const mockRpc = async () => ({
+        trajectorySummaries: {
+          'conv-238': {
+            summary: '2.38 Thread',
+            trajectoryMetadata: {
+              projectId: 'p238',
+              workspaceUris: ['file:///c%3A/Users/dev/IdeaProjects/profile-repo'],
+            },
+          },
+        },
+      });
+
+      const resolver238 = createContextResolver({
+        env: {
+          ANTIGRAVITY_SIDECAR_APP_DATA_DIR: sidecarAppData,
+          HOME: fallbackHome,
+          USERPROFILE: fallbackHome,
+        },
+        callLsRpcFn: mockRpc,
+      });
+      const hit238 = await resolver238.resolveContext({ conversationId: 'conv-238', workspaceUris: [] });
+      assert.equal(hit238.projectId, 'p238');
+      assert.equal(hit238.projectName, 'Profile 2.38 Project');
+
+      // Invalid explicit ANTIGRAVITY_SIDECAR_APP_DATA_DIR must fail closed (projectsDir = '') and NEVER read fallbackHome!
+      const resolverInvalid = createContextResolver({
+        env: {
+          ANTIGRAVITY_SIDECAR_APP_DATA_DIR: '../escape-profile',
+          HOME: fallbackHome,
+          USERPROFILE: fallbackHome,
+        },
+        callLsRpcFn: mockRpc,
+      });
+      const hitInvalid = await resolverInvalid.resolveContext({ conversationId: 'conv-238', workspaceUris: [] });
+      assert.equal(hitInvalid.projectId, '');
+      assert.equal(hitInvalid.projectName, 'profile-repo');
+    } finally {
+      rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
 });

@@ -23,9 +23,13 @@ function isPlainObject(val) {
 
 export function startNotesMcpStdio(rawOptions = {}) {
   const options = isPlainObject(rawOptions) ? rawOptions : {};
-  const dataDir = options.dataDir
-    ? resolve(String(options.dataDir))
-    : resolveNotesDataDir(options.env || process.env);
+  const explicitDataDir = typeof options.dataDir === 'string' && options.dataDir.trim()
+    ? resolve(options.dataDir.trim())
+    : '';
+  const dataDir = explicitDataDir || resolveNotesDataDir(options.env || process.env);
+  if (!dataDir) {
+    throw new Error('Cannot resolve Notes data directory: invalid explicit ANTIGRAVITY_* environment variable.');
+  }
   const stateFilePath = join(dataDir, 'state.json');
   const input = options.input || process.stdin;
   const output = options.output || process.stdout;

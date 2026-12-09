@@ -10,7 +10,8 @@
       const root = document.documentElement;
       let theme = '';
       try {
-        const params = new URLSearchParams(window.location.search);
+        var rawSearch = (typeof window.__ANTIGRAVITY_SIDECAR_SEARCH__ === 'string' && window.__ANTIGRAVITY_SIDECAR_SEARCH__) || window.location.search || '';
+        var params = new URLSearchParams(rawSearch.charAt(0) === '?' || !rawSearch ? rawSearch : '?' + rawSearch);
         const hint = params.get('hostTheme') || '';
         if (hint === 'light' || hint === 'dark') {
           theme = hint;

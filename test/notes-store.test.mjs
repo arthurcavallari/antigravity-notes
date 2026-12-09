@@ -83,12 +83,26 @@ describe('constants & defaults', () => {
     const customDir = resolveNotesDataDir({ ANTIGRAVITY_NOTES_DATA_DIR: '/tmp/custom-notes' });
     assert.ok(customDir.endsWith('custom-notes'));
 
-    const hangarInheritedDir = resolveNotesDataDir({
-      ANTIGRAVITY_EXECUTABLE_DATA_DIR: 'C:/Users/test/.gemini/antigravity/sidecar_data/hangar/data',
-    });
+    const hangarInheritedDir = resolveNotesDataDir(
+      {
+        ANTIGRAVITY_EXECUTABLE_DATA_DIR: 'C:/Users/test/.gemini/antigravity/sidecar_data/hangar/data',
+      },
+      { platform: 'win32' }
+    );
     assert.equal(
       hangarInheritedDir.replace(/\\/g, '/'),
       'C:/Users/test/.gemini/antigravity/sidecar_data/notes/data'
+    );
+
+    const hangarInheritedLinuxDir = resolveNotesDataDir(
+      {
+        ANTIGRAVITY_EXECUTABLE_DATA_DIR: '/home/test/.gemini/antigravity/sidecar_data/hangar/data',
+      },
+      { platform: 'linux' }
+    );
+    assert.equal(
+      hangarInheritedLinuxDir,
+      '/home/test/.gemini/antigravity/sidecar_data/notes/data'
     );
 
     const s1 = createInitialState();
