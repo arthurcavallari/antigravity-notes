@@ -68,15 +68,46 @@ function tokensMatchSafe(provided, expected) {
   return timingSafeEqual(digestA, digestB) && a.byteLength === b.byteLength;
 }
 
-function serveMissingKitFallback(port) {
+export function serveMissingKitFallback(port, rawOptions = {}) {
+  const opts = rawOptions && typeof rawOptions === 'object' ? rawOptions : {};
+  const env = opts.env && typeof opts.env === 'object' ? opts.env : process.env;
+  const onRetryExit = typeof opts.onRetryExit === 'function' ? opts.onRetryExit : () => process.exit(1);
   const allowedOriginRe = /^(?:https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?|plugin:\/\/[a-z0-9][a-z0-9._-]*)$/i;
   const retryScript = [
     "const btn = document.getElementById('retry-btn');",
     "btn.addEventListener('click', () => {",
-    "  const q = new URLSearchParams(location.search).get('token') || '';",
-    "  const hdrs = q ? { 'X-Sidecar-Token': q } : {};",
-    "  fetch('/__launcher/retry' + (location.search || ''), { method: 'POST', headers: hdrs })",
-    '    .then(() => { setTimeout(() => { location.reload(); }, 800); });',
+    '  const cfg = window.__ANTIGRAVITY_SIDECAR_CONFIG__;',
+    "  const rawSearch = (typeof window.__ANTIGRAVITY_SIDECAR_SEARCH__ === 'string' && window.__ANTIGRAVITY_SIDECAR_SEARCH__) || location.search || '';",
+    "  const search = rawSearch && rawSearch.charAt(0) !== '?' ? '?' + rawSearch : rawSearch;",
+    "  const tok = (cfg && cfg.token) || new URLSearchParams(search).get('token') || '';",
+    "  const hdrs = tok ? { 'X-Sidecar-Token': tok } : {};",
+    "  const isBlob = location.protocol === 'blob:' || /^blob:/i.test(String(location.href || ''));",
+    "  const hasSidecarFetch = Boolean(window.sidecar && typeof window.sidecar.fetch === 'function');",
+    '  const doFetch = hasSidecarFetch ? window.sidecar.fetch.bind(window.sidecar) : fetch;',
+    "  const retryUrl = !hasSidecarFetch && isBlob && cfg && typeof cfg.origin === 'string' && cfg.origin ? cfg.origin.replace(/\\/+$/, '') + '/__launcher/retry' + search : '/__launcher/retry' + search;",
+    "  doFetch(retryUrl, { method: 'POST', headers: hdrs })",
+    '    .then(() => {',
+    '      setTimeout(() => {',
+    '        if (isBlob) {',
+    "          if (window.sidecar && typeof window.sidecar.reload === 'function') {",
+    '            window.sidecar.reload();',
+    '            return;',
+    '          }',
+    "          var nextPath = '';",
+    '          try {',
+    "            if (typeof Request === 'function') nextPath = new Request('./' + search).url;",
+    '          } catch (e) {}',
+    "          if (!nextPath && cfg && typeof cfg.origin === 'string' && cfg.origin) {",
+    "            nextPath = cfg.origin.replace(/\\/+$/, '') + '/' + search;",
+    '          }',
+    '          if (/^https?:\\/\\//i.test(nextPath) && window.parent && window.parent !== window) {',
+    "            window.parent.postMessage({ type: 'URL_CHANGED', path: nextPath }, '*');",
+    '            return;',
+    '          }',
+    '        }',
+    '        location.reload();',
+    '      }, 800);',
+    '    });',
     '});',
   ].join('\n');
   const pageHtml = [
@@ -95,7 +126,7 @@ function serveMissingKitFallback(port) {
         res.end('{"error":"Forbidden origin"}');
         return;
       }
-      const expectedTok = process.env.ANTIGRAVITY_SIDECAR_UI_TOKEN;
+      const expectedTok = env.ANTIGRAVITY_SIDECAR_UI_TOKEN;
       if (expectedTok) {
         const reqTok = req.headers['x-sidecar-token'] || new URL(req.url, 'http://127.0.0.1').searchParams.get('token');
         if (!tokensMatchSafe(reqTok, expectedTok)) {
@@ -104,15 +135,17 @@ function serveMissingKitFallback(port) {
           return;
         }
       }
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', Connection: 'close' });
       res.end('{"ok":true}');
-      srv.close(() => process.exit(1));
+      srv.close(() => onRetryExit());
+      srv.closeIdleConnections?.();
       return;
     }
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     res.end(pageHtml);
   });
   srv.listen(port, '127.0.0.1');
+  return srv;
 }
 
 if (isMain) {

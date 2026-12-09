@@ -13,6 +13,7 @@ import { MCP_SERVER_NAME } from '../lib/mcp-config.mjs';
 import { READ_TOOL_NAMES, WRITE_TOOL_NAMES } from '../lib/mcp-tools.mjs';
 import { applyNotesAction } from '../lib/notes-store.mjs';
 import { LAUNCHER_CONFIG, startNotesLauncher } from '../launch.mjs';
+import * as launchMod from '../launch.mjs';
 import { startNotesMcpStdio } from '../mcp.mjs';
 import { createNotesServer } from '../server.mjs';
 import { parseSetupFlags, runNotesSetup } from '../setup.mjs';
@@ -791,6 +792,307 @@ describe('launch.mjs & setup.mjs — self-healing launcher config & MCP CLI setu
       );
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('serves authenticated GET and POST /api/state snapshots and prevents server.mjs <-> mcp.mjs split-brain under ANTIGRAVITY_SIDECAR_APP_DATA_DIR (AN-1.1, AN-2.1, AN-2.2)', async () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), 'notes-srv-238-state-'));
+    const profileDir = join(tmpDir, 'profile-238');
+    mkdirSync(join(profileDir, 'projects'), { recursive: true });
+    writeFileSync(
+      join(profileDir, 'projects', 'proj-238.json'),
+      JSON.stringify({
+        id: 'proj-238',
+        name: 'Notes 2.38 Profile Project',
+        projectResources: {
+          resources: [{ gitFolder: { folderUri: 'file:///c%3A/Users/dev/notes-238' } }],
+        },
+      }),
+      'utf8'
+    );
+
+    const token = 'state-tok-238';
+    const { app, stateSync } = createNotesServer({
+      env: { ANTIGRAVITY_SIDECAR_APP_DATA_DIR: profileDir },
+      port: 0,
+      uiToken: token,
+      callLsRpcFn: async (method) => {
+        if (method === 'GetAllCascadeTrajectories') {
+          return {
+            trajectorySummaries: {
+              '11111111-2222-3333-4444-555555555555': {
+                summary: '2.38 Split-Brain Test',
+                trajectoryMetadata: {
+                  projectId: 'proj-238',
+                  workspaceUris: ['file:///c%3A/Users/dev/notes-238'],
+                },
+              },
+            },
+          };
+        }
+        return { ok: true };
+      },
+    });
+
+    let stdio = null;
+    try {
+      const server = await app.run();
+      const baseUrl = `http://127.0.0.1:${server.address().port}`;
+
+      // Auth & Origin checks on GET /api/state and POST /api/state
+      const unauthGet = await fetch(`${baseUrl}/api/state`);
+      assert.equal(unauthGet.status, 401);
+      const unauthPost = await postJson(baseUrl, '/api/state', {});
+      assert.equal(unauthPost.status, 401);
+      const badOriginGet = await fetch(`${baseUrl}/api/state`, {
+        headers: { 'X-Sidecar-Token': token, Origin: 'https://evil.example.com' },
+      });
+      assert.equal(badOriginGet.status, 403);
+
+      const initGet = await fetch(`${baseUrl}/api/state`, {
+        headers: { Accept: 'application/json', 'X-Sidecar-Background-Poll': '1', 'X-Sidecar-Token': token },
+      });
+      assert.equal(initGet.status, 200);
+      const initJson = await initGet.json();
+      assert.equal(initJson.ok, true);
+      assert.equal(initJson.version, 0);
+      assert.deepEqual(initJson.state.cards, []);
+
+      // Mutate card + enable MCP read/write -> verifies /api/state updates AND profileDir/mcp_config.json persists ANTIGRAVITY_NOTES_DATA_DIR
+      await postJson(
+        baseUrl,
+        '/api/mutate',
+        { action: 'stash-add', payload: { text: 'Card inside custom 2.38 profile #mcp' } },
+        token
+      );
+      await postJson(
+        baseUrl,
+        '/api/mutate',
+        { action: 'settings-update', payload: { mcpRead: true, mcpWrite: true } },
+        token
+      );
+
+      const postSnap = await postJson(baseUrl, '/api/state', {}, token);
+      assert.equal(postSnap.status, 200);
+      assert.equal(postSnap.json.ok, true);
+      assert.equal(postSnap.json.version, 2);
+      assert.equal(postSnap.json.state.cards.length, 1);
+
+      // Context resolver picked up profileDir/projects automatically via env
+      const ctxRes = await postJson(
+        baseUrl,
+        '/api/context',
+        { conversationId: '11111111-2222-3333-4444-555555555555' },
+        token
+      );
+      assert.equal(ctxRes.status, 200);
+      assert.equal(ctxRes.json.projectName, 'Notes 2.38 Profile Project');
+
+      const mcpCfgPath = join(profileDir, 'mcp_config.json');
+      assert.equal(existsSync(mcpCfgPath), true);
+      const mcpEntry = JSON.parse(readFileSync(mcpCfgPath, 'utf8')).mcpServers[MCP_SERVER_NAME];
+      const expectedDataDir = join(profileDir, 'sidecar_data', 'notes', 'data');
+      assert.equal(mcpEntry?.env?.ANTIGRAVITY_NOTES_DATA_DIR, expectedDataDir);
+
+      // Spawn stdio MCP bridge with ONLY mcpEntry.env (no ANTIGRAVITY_SIDECAR_APP_DATA_DIR or ANTIGRAVITY_EXECUTABLE_DATA_DIR!)
+      stdio = startNotesMcpStdio({
+        env: { ...mcpEntry.env },
+        input: new PassThrough(),
+        output: new PassThrough(),
+        forwardTimeoutMs: 1000,
+      });
+      const listReply = await stdio.routeRequest({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'list_stash', arguments: { scope: 'all' } },
+      });
+      assert.equal(listReply.result.structuredContent.cards.length, 1);
+      assert.equal(listReply.result.structuredContent.cards[0].text, 'Card inside custom 2.38 profile #mcp');
+
+      // startNotesMcpStdio must fail closed on invalid explicit ANTIGRAVITY_SIDECAR_APP_DATA_DIR (never falling back to host SIDECAR_DATA_ROOT or cwd)
+      assert.throws(
+        () =>
+          startNotesMcpStdio({
+            env: { ANTIGRAVITY_SIDECAR_APP_DATA_DIR: '../invalid-mcp-escape' },
+            input: new PassThrough(),
+            output: new PassThrough(),
+          }),
+        /invalid|data directory/i
+      );
+    } finally {
+      stdio?.close();
+      stateSync.stop();
+      await app.close();
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('authenticates launch.mjs missing-kit Retry button inside a blob: SafeContentFrame via __ANTIGRAVITY_SIDECAR_CONFIG__ + sidecar.fetch (AN-1.5)', async () => {
+    const { parseHTML } = await import('linkedom');
+    assert.equal(typeof launchMod.serveMissingKitFallback, 'function');
+
+    let retriedExit = false;
+    const retryToken = 'fallback-238-secret';
+    const srv = launchMod.serveMissingKitFallback(0, {
+      env: { ANTIGRAVITY_SIDECAR_UI_TOKEN: retryToken },
+      onRetryExit: () => {
+        retriedExit = true;
+      },
+    });
+
+    try {
+      if (!srv.listening) {
+        await new Promise((resolve) => srv.once('listening', resolve));
+      }
+      const baseUrl = `http://127.0.0.1:${srv.address().port}`;
+      const htmlRes = await fetch(baseUrl);
+      assert.equal(htmlRes.status, 200);
+      const html = await htmlRes.text();
+
+      const { window: win, document: doc } = parseHTML(html);
+      const sidecarFetches = [];
+      const mockLocation = {
+        href: `blob:${baseUrl}/fallback-frame-uuid`,
+        search: '',
+        reload() {},
+      };
+      win.__ANTIGRAVITY_SIDECAR_CONFIG__ = { token: retryToken };
+      win.__ANTIGRAVITY_SIDECAR_SEARCH__ = 'conversationId=conv-fallback-238';
+      win.sidecar = {
+        async fetch(relUrl, init = {}) {
+          sidecarFetches.push({ relUrl, init });
+          return fetch(`${baseUrl}${relUrl}`, init);
+        },
+      };
+
+      const inlineScript = doc.querySelector('script')?.textContent || '';
+      const runInline = new Function(
+        'window',
+        'document',
+        'location',
+        'URLSearchParams',
+        'fetch',
+        'setTimeout',
+        inlineScript
+      );
+      runInline(
+        win,
+        doc,
+        mockLocation,
+        URLSearchParams,
+        () => {
+          throw new Error('Must use window.sidecar.fetch when present');
+        },
+        (fn) => fn()
+      );
+
+      doc.getElementById('retry-btn').click();
+      for (let i = 0; i < 20 && !retriedExit; i += 1) {
+        await new Promise((r) => setTimeout(r, 15));
+      }
+
+      assert.equal(sidecarFetches.length, 1);
+      assert.equal(sidecarFetches[0].relUrl, '/__launcher/retry?conversationId=conv-fallback-238');
+      assert.equal(sidecarFetches[0].init?.headers?.['X-Sidecar-Token'], retryToken);
+      assert.equal(retriedExit, true);
+
+      // Verify blob: SafeContentFrame Retry prefers window.sidecar.reload(), else posts URL_CHANGED via Request('./' + search).url, else location.reload()
+      const srv2 = launchMod.serveMissingKitFallback(0, {
+        env: { ANTIGRAVITY_SIDECAR_UI_TOKEN: retryToken },
+        onRetryExit: () => {},
+      });
+      try {
+        if (!srv2.listening) {
+          await new Promise((resolve) => srv2.once('listening', resolve));
+        }
+        const baseUrl2 = `http://127.0.0.1:${srv2.address().port}`;
+        const html2 = await (await fetch(baseUrl2)).text();
+
+        // Case A: window.sidecar.reload() available inside blob: frame
+        const parsedA = parseHTML(html2);
+        let sidecarReloaded = 0;
+        let locReloadedA = 0;
+        const locA = {
+          protocol: 'blob:',
+          href: `blob:${baseUrl2}/uuid-a`,
+          search: '',
+          reload() {
+            locReloadedA += 1;
+          },
+        };
+        parsedA.window.__ANTIGRAVITY_SIDECAR_CONFIG__ = { token: retryToken };
+        parsedA.window.__ANTIGRAVITY_SIDECAR_SEARCH__ = 'conversationId=conv-a';
+        parsedA.window.sidecar = {
+          reload() {
+            sidecarReloaded += 1;
+          },
+          fetch: async (relUrl, init = {}) => ({ ok: true, status: 200 }),
+        };
+        const scriptText = parsedA.document.querySelector('script')?.textContent || '';
+        const runWithRequest = new Function(
+          'window',
+          'document',
+          'location',
+          'URLSearchParams',
+          'Request',
+          'fetch',
+          'setTimeout',
+          scriptText
+        );
+        runWithRequest(parsedA.window, parsedA.document, locA, URLSearchParams, undefined, fetch, (fn) => fn());
+        parsedA.document.getElementById('retry-btn').click();
+        await new Promise((r) => setTimeout(r, 20));
+        assert.equal(sidecarReloaded, 1, 'blob: Retry must prefer window.sidecar.reload() when available');
+        assert.equal(locReloadedA, 0);
+
+        // Case B: no window.sidecar.reload -> resolves Request('./' + search).url and posts URL_CHANGED to window.parent
+        const parsedB = parseHTML(html2);
+        const parentMessages = [];
+        let locReloadedB = 0;
+        const locB = {
+          protocol: 'blob:',
+          href: `blob:${baseUrl2}/uuid-b`,
+          search: '',
+          reload() {
+            locReloadedB += 1;
+          },
+        };
+        Object.defineProperty(parsedB.window, 'parent', {
+          configurable: true,
+          value: {
+            postMessage(msg, targetOrigin) {
+              parentMessages.push({ msg, targetOrigin });
+            },
+          },
+        });
+        parsedB.window.__ANTIGRAVITY_SIDECAR_CONFIG__ = { token: retryToken };
+        parsedB.window.__ANTIGRAVITY_SIDECAR_SEARCH__ = 'conversationId=conv-b';
+        parsedB.window.sidecar = {
+          fetch: async () => ({ ok: true, status: 200 }),
+        };
+        function MockSafeRequest(input) {
+          this.url = `${baseUrl2}/${String(input).replace(/^\.\//, '')}`;
+        }
+        runWithRequest(parsedB.window, parsedB.document, locB, URLSearchParams, MockSafeRequest, fetch, (fn) => fn());
+        parsedB.document.getElementById('retry-btn').click();
+        await new Promise((r) => setTimeout(r, 20));
+        assert.deepEqual(parentMessages, [
+          {
+            msg: { type: 'URL_CHANGED', path: `${baseUrl2}/?conversationId=conv-b` },
+            targetOrigin: '*',
+          },
+        ]);
+        assert.equal(locReloadedB, 0);
+      } finally {
+        if (srv2?.listening) {
+          await new Promise((resolve) => srv2.close(resolve));
+        }
+      }
+    } finally {
+      if (srv?.listening) {
+        await new Promise((resolve) => srv.close(resolve));
+      }
     }
   });
 });

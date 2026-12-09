@@ -15,6 +15,8 @@ import {
   SIDECAR_ID,
   SIDECAR_TITLE,
   createInitialState,
+  isIsolatedNotesProfile,
+  resolveNotesAppDataDir,
   resolveNotesDataDir,
 } from './lib/constants.mjs';
 import { syncMcpRegistration } from './lib/mcp-config.mjs';
@@ -87,12 +89,36 @@ function syncLocalSidecarKit(repoRoot, env) {
 export async function runNotesSetup(rawArgs = process.argv.slice(2), rawOptions = {}) {
   const args = Array.isArray(rawArgs) ? rawArgs : [];
   const options = isPlainObject(rawOptions) ? rawOptions : {};
-  const env = isPlainObject(options.env) ? options.env : process.env;
+  const hasExplicitEnv = isPlainObject(options.env);
+  const env = hasExplicitEnv ? options.env : process.env;
+  const hasCustomAppDataEnv = isIsolatedNotesProfile(env);
+  const appData = resolveNotesAppDataDir(env);
   const repoRoot = options.repoRoot ? resolve(String(options.repoRoot)) : REPO_ROOT;
   const hasCustomDataDir = Boolean(options.dataDir);
   const dataDir = hasCustomDataDir ? resolve(String(options.dataDir)) : resolveNotesDataDir(env);
+  if (!dataDir) {
+    throw new Error('Cannot resolve Notes data directory: invalid explicit ANTIGRAVITY_* environment variable.');
+  }
+  if (!appData && (!options.globalSidecarsDir || !options.configJsonPath || !options.mcpConfigPath)) {
+    throw new Error('Cannot resolve Antigravity app data directory: invalid explicit ANTIGRAVITY_* environment variable.');
+  }
+  const effectiveSidecarsDir = options.globalSidecarsDir
+    ? resolve(String(options.globalSidecarsDir))
+    : hasCustomAppDataEnv && appData
+      ? join(appData, 'sidecars')
+      : resolve(GLOBAL_SIDECARS_DIR);
+  const effectiveConfigJsonPath = options.configJsonPath
+    ? resolve(String(options.configJsonPath))
+    : hasCustomAppDataEnv && appData
+      ? join(appData, 'config.json')
+      : undefined;
+  const effectiveMcpConfigPath = options.mcpConfigPath
+    ? resolve(String(options.mcpConfigPath))
+    : hasCustomAppDataEnv && appData
+      ? join(appData, 'mcp_config.json')
+      : undefined;
   const statePath = join(dataDir, 'state.json');
-  const effectiveRpcOptions = hasCustomDataDir && !options.rpcOptions?.sidecarDataRoot
+  const effectiveRpcOptions = (hasCustomDataDir || hasCustomAppDataEnv) && !options.rpcOptions?.sidecarDataRoot
     ? { ...(isPlainObject(options.rpcOptions) ? options.rpcOptions : {}), sidecarDataRoot: join(dataDir, '_rpc_sandbox') }
     : options.rpcOptions;
   const flags = parseSetupFlags(args);
@@ -128,8 +154,8 @@ export async function runNotesSetup(rawArgs = process.argv.slice(2), rawOptions 
     entryScript: 'launch.mjs',
     requiredFiles: options.requiredFiles || [...REQUIRED_SETUP_FILES],
     args,
-    ...(options.globalSidecarsDir ? { globalSidecarsDir: options.globalSidecarsDir } : {}),
-    ...(options.configJsonPath ? { configJsonPath: options.configJsonPath } : {}),
+    globalSidecarsDir: effectiveSidecarsDir,
+    ...(effectiveConfigJsonPath ? { configJsonPath: effectiveConfigJsonPath } : {}),
     ...(options.packagesDir ? { packagesDir: options.packagesDir } : {}),
     ...(effectiveRpcOptions ? { rpcOptions: effectiveRpcOptions } : {}),
     ...(options.execFn ? { execFn: options.execFn } : {}),
@@ -144,8 +170,9 @@ export async function runNotesSetup(rawArgs = process.argv.slice(2), rawOptions 
     onUninstall: async () => {
       await syncMcpRegistration({
         uninstall: true,
-        mcpConfigPath: options.mcpConfigPath,
+        mcpConfigPath: effectiveMcpConfigPath,
         callLsRpcFn: options.callLsRpcFn,
+        ...(hasExplicitEnv || hasCustomAppDataEnv ? { env } : {}),
       });
     },
   });
@@ -159,17 +186,21 @@ export async function runNotesSetup(rawArgs = process.argv.slice(2), rawOptions 
   }
 
   const linkedRoot = setupRes.linkedTo || repoRoot;
-  const effectiveSidecarsDir = resolve(String(options.globalSidecarsDir || GLOBAL_SIDECARS_DIR));
   const stableLinkEntry = join(effectiveSidecarsDir, SIDECAR_ID, 'mcp.mjs');
   const resolvedMcpEntry = options.mcpEntryPath
     || (existsSync(stableLinkEntry) ? stableLinkEntry : join(linkedRoot, 'mcp.mjs'));
+  const shouldPersistEnvDataDir =
+    (hasExplicitEnv || !options.mcpConfigPath)
+    && (hasCustomAppDataEnv || Boolean(env.ANTIGRAVITY_NOTES_DATA_DIR));
   const mcpRes = await syncMcpRegistration({
     mcpRead: finalSettings.mcpRead,
     mcpWrite: finalSettings.mcpWrite,
     mcpEntryPath: resolvedMcpEntry,
     globalSidecarsDir: effectiveSidecarsDir,
-    mcpConfigPath: options.mcpConfigPath,
+    mcpConfigPath: effectiveMcpConfigPath,
     callLsRpcFn: options.callLsRpcFn,
+    ...(hasExplicitEnv || shouldPersistEnvDataDir ? { env } : {}),
+    ...(shouldPersistEnvDataDir ? { dataDir } : {}),
   });
 
   return {

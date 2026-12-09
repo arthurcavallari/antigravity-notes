@@ -1498,6 +1498,17 @@ describe('Native Antigravity Typography, Control Sizing & Onyx Toggle-Group Pari
         true,
         'Expected /api/theme payload CSS variables to be applied to documentElement'
       );
+
+      // 5. When EventSource is missing (enableMockEventSource = false), Notes falls back to polling (/api/state or /api/events?format=json)
+      assert.equal(
+        apiRequests.some(
+          (r) =>
+            (r.pathname === '/api/state' && r.method === 'GET') ||
+            (r.pathname === '/api/events' && r.searchParams?.get('format') === 'json')
+        ),
+        true,
+        'Expected Notes to start state polling when typeof EventSource !== "function"'
+      );
     } finally {
       await env.cleanup();
     }

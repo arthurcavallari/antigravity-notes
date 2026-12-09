@@ -67,8 +67,29 @@
     mcpWrite: false,
   });
 
-  const urlConv = new URLSearchParamsCtor(win.location?.search || '').get('conversationId') || '';
-  const initialRawConv = String(win.sidecar?.conversationId || urlConv || '').trim();
+  function getEffectiveSearchParams() {
+    const injected = typeof win.__ANTIGRAVITY_SIDECAR_SEARCH__ === 'string'
+      ? win.__ANTIGRAVITY_SIDECAR_SEARCH__.trim()
+      : '';
+    const raw = injected || String(win.location?.search || '');
+    const normalized = raw && raw.charAt(0) !== '?' ? `?${raw}` : raw;
+    return new URLSearchParamsCtor(normalized);
+  }
+
+  const bootParams = getEffectiveSearchParams();
+  const bootToken =
+    (typeof win.__ANTIGRAVITY_SIDECAR_CONFIG__?.token === 'string' && win.__ANTIGRAVITY_SIDECAR_CONFIG__.token)
+    || bootParams.get('token')
+    || '';
+  if (bootToken) {
+    win.__AGY_TOKEN__ = bootToken;
+  }
+
+  const cfgConv = typeof win.__ANTIGRAVITY_SIDECAR_CONFIG__?.conversationId === 'string'
+    ? win.__ANTIGRAVITY_SIDECAR_CONFIG__.conversationId
+    : '';
+  const urlConv = bootParams.get('conversationId') || '';
+  const initialRawConv = String(win.sidecar?.conversationId || cfgConv || urlConv || '').trim();
   const isRealConv = (id) => Boolean(id && typeof id === 'string' && !INVALID_CONV_IDS.has(id.trim().toLowerCase()));
 
   const state = (Notes.state = {
@@ -381,6 +402,13 @@
 
   async function apiCall(path, body = {}, init = {}) {
     try {
+      const tok =
+        (typeof win.__ANTIGRAVITY_SIDECAR_CONFIG__?.token === 'string' && win.__ANTIGRAVITY_SIDECAR_CONFIG__.token)
+        || getEffectiveSearchParams().get('token')
+        || '';
+      if (tok) {
+        win.__AGY_TOKEN__ = tok;
+      }
       return await ui.apiCall(path, body, init);
     } catch (err) {
       throw new Error(formatApiError(err) || 'Request to Notes server failed.');
@@ -661,6 +689,7 @@
 
   Notes.PALETTE = PALETTE;
   Notes.PALETTE_SET = PALETTE_SET;
+  Notes.getEffectiveSearchParams = getEffectiveSearchParams;
   Notes.isRealConversationId = isRealConv;
   Notes.inferDefaultTagColor = inferDefaultTagColor;
   Notes.getTagColor = getTagColor;

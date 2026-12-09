@@ -6,15 +6,156 @@
   const ui = win.AgyUI;
   const Notes = (win.Notes = win.Notes || {});
   const URLSearchParamsCtor = win.URLSearchParams || URLSearchParams;
+  const setTimer = typeof win.setTimeout === 'function' ? win.setTimeout.bind(win) : setTimeout;
+  const clearTimer = typeof win.clearTimeout === 'function' ? win.clearTimeout.bind(win) : clearTimeout;
+  const STATE_POLL_INTERVAL_MS = 1500;
 
   let sseSub = null;
   let fallbackEs = null;
+  let pollActive = false;
+  let pollTimer = null;
+  let pollInFlight = false;
+  let pollGeneration = 0;
+  let mutationEpoch = 0;
+  let applyingFromPoller = false;
+  let lastPollVersion = null;
+  let lastPollJson = '';
   let unsubWorkspace = null;
   const cleanups = [];
+
+  if (typeof Notes.applyServerState === 'function' && !Notes.applyServerState._wrappedByAppPoller) {
+    const baseApplyServerState = Notes.applyServerState;
+    const wrappedApplyServerState = function wrappedApplyServerState(next, version) {
+      if (!applyingFromPoller && next && typeof next === 'object') {
+        mutationEpoch += 1;
+        if (typeof version === 'number') {
+          lastPollVersion = version;
+        }
+        try {
+          lastPollJson = JSON.stringify(next);
+        } catch {
+          lastPollJson = '';
+        }
+      }
+      return baseApplyServerState(next, version);
+    };
+    wrappedApplyServerState._wrappedByAppPoller = true;
+    Notes.applyServerState = wrappedApplyServerState;
+  }
 
   function clampSplitRatio(val) {
     const num = Number(val);
     return Number.isFinite(num) ? Math.min(0.72, Math.max(0.26, num)) : 0.44;
+  }
+
+  function clearPollTimer() {
+    if (pollTimer !== null) {
+      clearTimer(pollTimer);
+      pollTimer = null;
+    }
+  }
+
+  function resolveUiAuthToken() {
+    return (
+      (typeof win.__ANTIGRAVITY_SIDECAR_CONFIG__?.token === 'string' && win.__ANTIGRAVITY_SIDECAR_CONFIG__.token)
+      || Notes.getEffectiveSearchParams?.().get('token')
+      || win.__AGY_TOKEN__
+      || ''
+    );
+  }
+
+  function pollStateOnce() {
+    clearPollTimer();
+    if (!pollActive || pollInFlight || !Notes.state.hostVisible || doc.hidden) {
+      return;
+    }
+    const doFetch = typeof win.sidecar?.fetch === 'function'
+      ? win.sidecar.fetch.bind(win.sidecar)
+      : typeof win.fetch === 'function'
+        ? win.fetch.bind(win)
+        : typeof fetch === 'function'
+          ? fetch
+          : null;
+    if (!doFetch) {
+      return;
+    }
+    const gen = pollGeneration;
+    const epoch = mutationEpoch;
+    const tok = resolveUiAuthToken();
+    pollInFlight = true;
+    Promise.resolve(
+      doFetch('/api/state', {
+        method: 'GET',
+        headers: {
+          Accept: 'application/json',
+          'X-Sidecar-Background-Poll': '1',
+          ...(tok ? { 'X-Sidecar-Token': tok } : {}),
+        },
+      })
+    )
+      .then(async (res) => {
+        if (!pollActive || gen !== pollGeneration || epoch !== mutationEpoch) {
+          return;
+        }
+        if (!res || !res.ok) {
+          lastPollVersion = null;
+          lastPollJson = '';
+          return;
+        }
+        const data = await res.json().catch(() => null);
+        if (
+          !pollActive
+          || gen !== pollGeneration
+          || epoch !== mutationEpoch
+          || !data
+          || typeof data !== 'object'
+          || data.ok === false
+        ) {
+          return;
+        }
+        const nextState = data.state !== undefined ? data.state : null;
+        if (!nextState || typeof nextState !== 'object') {
+          return;
+        }
+        const nextVer = typeof data.version === 'number' ? data.version : null;
+        let nextJson = '';
+        try {
+          nextJson = JSON.stringify(nextState);
+        } catch {}
+        if (nextVer !== lastPollVersion || nextJson !== lastPollJson) {
+          lastPollVersion = nextVer;
+          lastPollJson = nextJson;
+          applyingFromPoller = true;
+          try {
+            Notes.applyServerState(nextState, nextVer ?? Notes.state.version);
+          } finally {
+            applyingFromPoller = false;
+          }
+        }
+      })
+      .catch(() => {
+        if (pollActive && gen === pollGeneration && epoch === mutationEpoch) {
+          lastPollVersion = null;
+          lastPollJson = '';
+        }
+      })
+      .finally(() => {
+        if (gen !== pollGeneration) {
+          return;
+        }
+        pollInFlight = false;
+        if (pollActive && Notes.state.hostVisible && !doc.hidden && pollTimer === null) {
+          pollTimer = setTimer(() => {
+            pollTimer = null;
+            pollStateOnce();
+          }, STATE_POLL_INTERVAL_MS);
+        }
+      });
+  }
+
+  function startStatePoller() {
+    pollActive = true;
+    pollStateOnce();
   }
 
   function connectSse() {
@@ -22,23 +163,108 @@
     if (!Notes.state.hostVisible) {
       return;
     }
-    if (typeof win.AgyShell?.subscribeStateSyncEvents === 'function') {
-      sseSub = win.AgyShell.subscribeStateSyncEvents({
-        url: '/api/events',
-        immediate: true,
-        pauseWhenHidden: true,
-        getConversationId: () => Notes.state.rawConversationId,
-        onStateEvent: (st, ver) => Notes.applyServerState(st, ver),
-      });
+    const isBlobFrame = /^blob:/i.test(String(win.location?.href || ''));
+    const has238Shell = typeof win.AgyShell?.setTabTitle === 'function';
+    if (typeof win.AgyShell?.subscribeStateSyncEvents === 'function' && (!isBlobFrame || has238Shell)) {
+      if (has238Shell) {
+        sseSub = win.AgyShell.subscribeStateSyncEvents({
+          url: '/api/events',
+          immediate: true,
+          pauseWhenHidden: true,
+          getConversationId: () => Notes.state.rawConversationId,
+          onStateEvent: (st, ver) => Notes.applyServerState(st, ver),
+        });
+        return;
+      }
+      const OrigES = win.EventSource;
+      if (typeof OrigES !== 'function') {
+        startStatePoller();
+        return;
+      }
+      let stubbedEs = false;
+      const triggerStubFallback = () => {
+        stubbedEs = true;
+        if (sseSub) {
+          const sub = sseSub;
+          sseSub = null;
+          sub.close?.();
+          if (Notes.state.hostVisible) {
+            startStatePoller();
+          }
+        }
+      };
+      const PatchedProbeES = function PatchedProbeES(...args) {
+        let inst;
+        try {
+          inst = new OrigES(...args);
+        } catch (err) {
+          triggerStubFallback();
+          throw err;
+        }
+        if (inst && inst.readyState === 2) {
+          triggerStubFallback();
+        }
+        return inst;
+      };
+      const ownDesc = Object.getOwnPropertyDescriptor(win, 'EventSource');
+      let installedProbe = false;
+      try {
+        Object.defineProperty(win, 'EventSource', {
+          configurable: true,
+          writable: true,
+          value: PatchedProbeES,
+        });
+        installedProbe = win.EventSource === PatchedProbeES;
+      } catch {
+        installedProbe = false;
+      }
+      if (!installedProbe) {
+        startStatePoller();
+        return;
+      }
+      try {
+        sseSub = win.AgyShell.subscribeStateSyncEvents({
+          url: '/api/events',
+          immediate: true,
+          pauseWhenHidden: true,
+          getConversationId: () => Notes.state.rawConversationId,
+          onStateEvent: (st, ver) => Notes.applyServerState(st, ver),
+        });
+      } finally {
+        try {
+          if (ownDesc) {
+            Object.defineProperty(win, 'EventSource', ownDesc);
+          } else {
+            delete win.EventSource;
+            if (win.EventSource !== OrigES) {
+              Object.defineProperty(win, 'EventSource', {
+                configurable: true,
+                writable: true,
+                value: OrigES,
+              });
+            }
+          }
+        } catch {}
+      }
+      if (stubbedEs) {
+        sseSub?.close?.();
+        sseSub = null;
+        startStatePoller();
+      }
+      return;
+    }
+    if (isBlobFrame && !has238Shell) {
+      startStatePoller();
       return;
     }
     const ESCtor = win.EventSource;
     if (typeof ESCtor !== 'function') {
+      startStatePoller();
       return;
     }
+    let es = null;
     try {
-      const params = new URLSearchParamsCtor(win.location?.search || '');
-      const token = params.get('token') || win.__AGY_TOKEN__ || '';
+      const token = resolveUiAuthToken();
       const qp = new URLSearchParamsCtor();
       if (token) {
         qp.set('token', token);
@@ -47,21 +273,37 @@
         qp.set('conversationId', Notes.state.conversationId);
       }
       qp.set('clientId', `notes-${Date.now().toString(36)}`);
-      const es = new ESCtor(`/api/events?${qp.toString()}`);
-      const onSseEvent = (ev) => {
-        try {
-          const parsed = JSON.parse(ev.data);
-          Notes.applyServerState(parsed?.state ?? parsed, parsed?.version);
-        } catch {}
-      };
-      es.onmessage = onSseEvent;
-      es.addEventListener?.('state', onSseEvent);
-      es.addEventListener?.('state_changed', onSseEvent);
-      fallbackEs = es;
-    } catch {}
+      es = new ESCtor(`/api/events?${qp.toString()}`);
+    } catch {
+      startStatePoller();
+      return;
+    }
+    if (es && es.readyState === 2) {
+      try {
+        es.close?.();
+      } catch {}
+      startStatePoller();
+      return;
+    }
+    const onSseEvent = (ev) => {
+      try {
+        const parsed = JSON.parse(ev.data);
+        Notes.applyServerState(parsed?.state ?? parsed, parsed?.version);
+      } catch {}
+    };
+    es.onmessage = onSseEvent;
+    es.addEventListener?.('state', onSseEvent);
+    es.addEventListener?.('state_changed', onSseEvent);
+    fallbackEs = es;
   }
 
   function disconnectSse() {
+    pollActive = false;
+    pollGeneration += 1;
+    pollInFlight = false;
+    clearPollTimer();
+    lastPollVersion = null;
+    lastPollJson = '';
     if (sseSub) {
       sseSub.close?.();
       sseSub = null;
@@ -421,6 +663,11 @@
     const onDocVisibility = () => {
       if (doc.hidden) {
         Notes.flushPendingScratchpadSave?.();
+        if (pollActive) {
+          clearPollTimer();
+        }
+      } else if (pollActive && Notes.state.hostVisible) {
+        pollStateOnce();
       }
     };
     const onPageHide = () => {
