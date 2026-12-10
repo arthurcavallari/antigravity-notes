@@ -678,6 +678,9 @@
       }
       try {
         await Notes.mutate('stash-update', { id: card.id, text: nextText });
+        if (Notes.state.attachedComments?.has(`notes:card:${card.id}`)) {
+          Notes.replaceComposerAttachment?.(`notes:card:${card.id}`, nextText);
+        }
       } catch (err) {
         ui.showToast(err?.message || 'Failed to update card', { error: true });
         Notes.renderAll?.();
@@ -837,6 +840,9 @@
       }
       try {
         await Notes.mutate('stash-update', { id: card.id, text: nextText });
+        if (Notes.state.attachedComments?.has(`notes:card:${card.id}`)) {
+          Notes.replaceComposerAttachment?.(`notes:card:${card.id}`, nextText);
+        }
       } catch (err) {
         ui.showToast(err?.message || 'Failed to toggle task item', { error: true });
         renderStashTab();
@@ -992,7 +998,34 @@
         onClick,
       });
 
+    const cardCommentId = `notes:card:${card.id}`;
+    const isCardAttached = Boolean(state.attachedComments?.has(cardCommentId));
+    const attachCardToComposer = () => {
+      const latest = Notes.state.cards.find((c) => c && c.id === card.id) || card;
+      const wasAttached = Boolean(state.attachedComments?.has(cardCommentId));
+      const ok = Notes.attachToComposer?.({
+        commentId: cardCommentId,
+        kind: 'card',
+        itemId: card.id,
+        text: latest.text,
+        pageTitle: `Stash Note — ${rawTitle}`,
+        sidecarViewLink: 'sidecar://antigravity-notes/',
+        fallbackConversationId: state.conversationId || targetConvId || '',
+      });
+      if (ok) {
+        ui.showToast(wasAttached ? 'Updated composer attachment' : 'Attached note to composer', { durationMs: 2200 });
+      }
+    };
+
     const secActions = ui.el('div', { className: 'notes-card-secondary-actions' });
+    const attachBtn = mkIconBtn(
+      'add_comment',
+      isCardAttached ? 'Update Composer Attachment' : 'Attach to Composer',
+      attachCardToComposer,
+      `notes-card-attach-btn${isCardAttached ? ' active' : ''}`
+    );
+    attachBtn.dataset.action = 'attach-composer';
+    secActions.appendChild(attachBtn);
     secActions.appendChild(mkIconBtn('palette', 'Set card color', (ev) => openCardColorMenu(ev.currentTarget), 'notes-card-palette-btn'));
     secActions.appendChild(
       mkIconBtn('open_in_new', 'Start New Chat', async () => {
@@ -1023,6 +1056,12 @@
           icon: 'play_arrow',
           label: isActive ? 'Send to Active Chat' : 'Re-send to Active Chat',
           onClick: () => Notes.dispatchCards([card], 'active').catch((e) => ui.showToast(e?.message || 'Dispatch failed', { error: true })),
+        },
+        {
+          id: 'attach',
+          icon: 'add_comment',
+          label: state.attachedComments?.has(cardCommentId) ? 'Update Composer Attachment' : 'Attach to Composer',
+          onClick: attachCardToComposer,
         },
         {
           id: 'new',
@@ -1063,17 +1102,30 @@
           danger: true,
           onClick: async () => {
             state.selectedIds.delete(card.id);
+            state.attachedComments?.delete(cardCommentId);
             await Notes.mutate('stash-delete', { ids: [card.id] });
           },
         },
       ]);
     }, 'notes-card-more-btn');
 
+    const attachedBadge = isCardAttached
+      ? ui.el(
+          'span',
+          {
+            className: 'agy-badge ok notes-attached-badge',
+            dataset: { attachedBadge: card.id },
+            title: 'Attached to Antigravity composer (live-updates on edit)',
+          },
+          'Attached'
+        )
+      : null;
+
     cardEl.appendChild(
       ui.el(
         'div',
         { className: 'notes-card-footer' },
-        ui.el('div', { className: 'notes-footer-left' }, originBtn),
+        ui.el('div', { className: 'notes-footer-left' }, originBtn, ...(attachedBadge ? [attachedBadge] : [])),
         ui.el('div', { className: 'notes-card-actions' }, secActions, moreBtn)
       )
     );

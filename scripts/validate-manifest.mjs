@@ -41,8 +41,14 @@ export function validateRepoManifests(repoRoot = REPO_ROOT, { sidecarRaw } = {})
     file: 'hub-manifest.json',
   });
 
+  const KNOWN_239_CLI_SKEW_WARN_RE =
+    /"(?:watch_files|watchFiles|(?:ui_config|uiConfig)\.views\[\d+\]\.(?:show_in_toolbar|showInToolbar))" is not a recognized (?:SidecarConfig|SidecarUIView) field\.$/;
   const errors = [...sidecarResult.errors, ...hubResult.errors];
-  const warnings = [...sidecarResult.warnings, ...hubResult.warnings];
+  const warnings = [...sidecarResult.warnings, ...hubResult.warnings].map((w) =>
+    w?.ruleId === 'SIDECAR-DRIFT-04' && KNOWN_239_CLI_SKEW_WARN_RE.test(String(w.message || ''))
+      ? { ...w, ruleId: 'SIDECAR-CLI-SKEW-01', advisory: true }
+      : w
+  );
 
   const hasWorkspaceUris = [
     sidecarJson?.agent_permissions?.workspace_uris,
@@ -67,7 +73,7 @@ export function validateRepoManifests(repoRoot = REPO_ROOT, { sidecarRaw } = {})
     });
   }
   return {
-    valid: errors.length === 0 && warnings.length === 0,
+    valid: errors.length === 0 && warnings.every((w) => w?.advisory === true),
     errors,
     warnings,
     id: hubManifest?.id || '',
