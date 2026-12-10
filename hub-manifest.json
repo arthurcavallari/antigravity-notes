@@ -2,7 +2,7 @@
   "id": "notes",
   "name": "Notes",
   "tagline": "Workspace-aware Prompt Stash, colored #tags, and Markdown Scratchpad sidecar for Google Antigravity.",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "author": {
     "name": "Arthur Cavallari",
     "github": "arthurcavallari"
