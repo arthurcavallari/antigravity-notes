@@ -127,10 +127,10 @@ describe('hub-manifest.json, sidecar.json & package-lock.json alignment', () => 
     assert.equal(lock.version, pkg.version);
     assert.equal(lock.lockfileVersion, 3);
     assert.equal(pkg.scripts?.prepare, 'git config core.hooksPath .githooks || true');
-    assert.equal(pkg.dependencies['antigravity-sidecar-kit'], '^1.12.0');
+    assert.equal(pkg.dependencies['antigravity-sidecar-kit'], '^1.13.0');
     assert.equal(lock.packages?.['']?.version, pkg.version);
-    assert.match(lock.packages?.['node_modules/antigravity-sidecar-kit']?.version || '', /^1\.(?:1[1-9]|[2-9]\d)\./);
-    assert.match(installedKitPkg.version || '', /^1\.(?:1[1-9]|[2-9]\d)\./);
+    assert.match(lock.packages?.['node_modules/antigravity-sidecar-kit']?.version || '', /^1\.(?:1[3-9]|[2-9]\d)\./);
+    assert.match(installedKitPkg.version || '', /^1\.(?:1[3-9]|[2-9]\d)\./);
   });
 
   it('rejects live SidecarManager-written workspace_uris or machine-local paths in sidecar.json during validateRepoManifests while allowing URLs and Power Users', () => {
