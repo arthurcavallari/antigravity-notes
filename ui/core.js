@@ -362,11 +362,23 @@
       state.cards = next.cards
         .filter((c) => Boolean(c) && typeof c === 'object' && !Array.isArray(c))
         .map((c) => ({ ...c, tags: Array.isArray(c.tags) ? [...c.tags] : [] }));
+      const liveCardIds = new Set(state.cards.map((c) => c.id));
+      for (const cid of [...state.attachedComments.keys()]) {
+        if (cid.startsWith('notes:card:') && !liveCardIds.has(cid.slice('notes:card:'.length))) {
+          removeComposerAttachment(cid, { silent: true });
+        }
+      }
     }
     if (Array.isArray(next.scratchpads)) {
       state.scratchpads = next.scratchpads
         .filter((p) => Boolean(p) && typeof p === 'object' && !Array.isArray(p))
         .map((p) => ({ ...p }));
+      const livePadIds = new Set(state.scratchpads.map((p) => p.id));
+      for (const cid of [...state.attachedComments.keys()]) {
+        if (cid.startsWith('notes:pad:') && !livePadIds.has(cid.slice('notes:pad:'.length))) {
+          removeComposerAttachment(cid, { silent: true });
+        }
+      }
     }
     Notes.renderAll?.();
   }
@@ -755,7 +767,7 @@
     return true;
   }
 
-  function removeComposerAttachment(commentId) {
+  function removeComposerAttachment(commentId, { silent = false } = {}) {
     const id = String(commentId || '').trim();
     if (!id || !state.attachedComments.has(id)) {
       return false;
@@ -770,7 +782,9 @@
       } catch {}
     }
     state.attachedComments.delete(id);
-    Notes.renderAll?.();
+    if (!silent) {
+      Notes.renderAll?.();
+    }
     return true;
   }
 

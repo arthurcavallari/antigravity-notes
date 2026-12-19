@@ -1646,17 +1646,31 @@ describe('2.39.0 Stateful Composer Attachment Lifecycle (Stash)', () => {
         true
       );
 
-      // 4. External markdown link click delegates to open-external when hosted
-      postedMessages.length = 0;
+      // 4. External markdown link click:
+      //    - On <= 2.39.0 hosts (without window.sidecar.ui.openExternal), must NOT preventDefault (lets <a target="_blank"> navigate natively).
+      //    - On 2.41.3+ hosts (with window.sidecar.ui.openExternal), must intercept and call openExternal.
       const extLink = doc.createElement('a');
       extLink.setAttribute('href', 'https://example.com/guide');
       doc.body.appendChild(extLink);
-      const clickEv = new win.MouseEvent('click', { bubbles: true, cancelable: true, button: 0 });
-      extLink.dispatchEvent(clickEv);
-      assert.equal(clickEv.defaultPrevented, true);
-      assert.deepEqual(
-        postedMessages.find((m) => m?.type === 'open-external'),
-        { type: 'open-external', payload: { url: 'https://example.com/guide' } }
+      const legacyClickEv = new win.MouseEvent('click', { bubbles: true, cancelable: true, button: 0 });
+      extLink.dispatchEvent(legacyClickEv);
+      assert.equal(legacyClickEv.defaultPrevented, false, 'must not black-hole links on <= 2.39.0 hosts');
+
+      const openedUrls = [];
+      win.sidecar = { ui: { openExternal: (u) => openedUrls.push(u) } };
+      const modernClickEv = new win.MouseEvent('click', { bubbles: true, cancelable: true, button: 0 });
+      extLink.dispatchEvent(modernClickEv);
+      assert.equal(modernClickEv.defaultPrevented, true);
+      assert.deepEqual(openedUrls, ['https://example.com/guide']);
+
+      // 5. M-7: applyServerState reconciles orphaned composer attachments when a card is deleted externally (e.g. MCP/SSE)
+      postedMessages.length = 0;
+      win.Notes.state.attachedComments.set('notes:card:orphan-mcp-id', { uri: 'notes://stash', pageTitle: 'Orphan' });
+      win.Notes.applyServerState({ cards: [], scratchpads: [] });
+      assert.equal(win.Notes.state.attachedComments.has('notes:card:orphan-mcp-id'), false);
+      assert.equal(
+        postedMessages.some((m) => m?.type === 'remove-artifact-comment' && m.payload?.id === 'notes:card:orphan-mcp-id'),
+        true
       );
     } finally {
       await env.cleanup();

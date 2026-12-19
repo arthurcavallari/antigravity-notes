@@ -697,10 +697,10 @@
       if (!rawHref || rawHref.length > 8192 || !/^https?:\/\//i.test(rawHref)) {
         return;
       }
-      const hosted = Boolean(
-        (win.parent && win.parent !== win) || typeof win.sidecar?.ui?.openExternal === 'function'
-      );
-      if (!hosted) return;
+      // M-1: Only intercept external links when Antigravity 2.41.3+ preload provides window.sidecar.ui.openExternal.
+      // On <= 2.39.0 hosts (window.parent !== window without ui.openExternal), letting <a target="_blank"> navigate natively
+      // avoids black-holing links on hosts that have no 'open-external' listener.
+      if (typeof win.sidecar?.ui?.openExternal !== 'function') return;
       let parsed;
       try {
         parsed = new (win.URL || URL)(rawHref);
@@ -712,14 +712,9 @@
       }
       if (typeof win.AgyShell?.openExternal === 'function') {
         if (win.AgyShell.openExternal(parsed.href)) ev.preventDefault();
-      } else if (typeof win.sidecar?.ui?.openExternal === 'function') {
+      } else {
         win.sidecar.ui.openExternal(parsed.href);
         ev.preventDefault();
-      } else if (win.parent && win.parent !== win) {
-        try {
-          win.parent.postMessage({ type: 'open-external', payload: { url: parsed.href } }, '*');
-          ev.preventDefault();
-        } catch {}
       }
     };
 

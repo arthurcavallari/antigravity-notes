@@ -1113,9 +1113,13 @@
           label: 'Delete Card',
           danger: true,
           onClick: async () => {
-            state.selectedIds.delete(card.id);
-            Notes.removeComposerAttachment?.(cardCommentId);
-            await Notes.mutate('stash-delete', { ids: [card.id] });
+            try {
+              await Notes.mutate('stash-delete', { ids: [card.id] });
+              state.selectedIds.delete(card.id);
+              Notes.removeComposerAttachment?.(cardCommentId);
+            } catch (err) {
+              ui.showToast(Notes.formatApiError?.(err) || err?.message || 'Failed to delete card', { error: true });
+            }
           },
         },
       ]);
@@ -1374,17 +1378,17 @@
               className: 'agy-btn agy-btn-ghost',
               onClick: async () => {
                 try {
-                  for (const sentCard of sentCards) {
-                    Notes.removeComposerAttachment?.(`notes:card:${sentCard.id}`);
-                  }
                   await Notes.mutate('stash-clear-sent', {
                     scope: state.stashFilter,
                     workspacePath: state.workspacePath,
                     allWorkspacePaths: state.allWorkspacePaths,
                     conversationId: state.conversationId,
                   });
+                  for (const sentCard of sentCards) {
+                    Notes.removeComposerAttachment?.(`notes:card:${sentCard.id}`);
+                  }
                 } catch (err) {
-                  ui.showToast(err?.message || 'Failed to clear sent cards', { error: true });
+                  ui.showToast(Notes.formatApiError?.(err) || err?.message || 'Failed to clear sent cards', { error: true });
                 }
               },
             },
