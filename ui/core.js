@@ -482,7 +482,7 @@
     const ids = list.map((c) => c.id).filter(Boolean);
     for (const id of ids) {
       state.selectedIds.delete(id);
-      state.attachedComments.delete(`notes:card:${id}`);
+      removeComposerAttachment(`notes:card:${id}`);
     }
     if (ids.length > 0) {
       await mutate('stash-mark-sent', {
@@ -755,6 +755,25 @@
     return true;
   }
 
+  function removeComposerAttachment(commentId) {
+    const id = String(commentId || '').trim();
+    if (!id || !state.attachedComments.has(id)) {
+      return false;
+    }
+    if (typeof win.AgyShell?.removeArtifactComment === 'function') {
+      win.AgyShell.removeArtifactComment(id);
+    } else if (typeof win.sidecar?.ui?.removeArtifactComment === 'function') {
+      win.sidecar.ui.removeArtifactComment(id);
+    } else if (win.parent && win.parent !== win) {
+      try {
+        win.parent.postMessage({ type: 'remove-artifact-comment', payload: { id } }, '*');
+      } catch {}
+    }
+    state.attachedComments.delete(id);
+    Notes.renderAll?.();
+    return true;
+  }
+
   function handleComposerCommentRemoved(removedId) {
     const id = String(removedId || '').trim();
     if (!id || !state.attachedComments.has(id)) {
@@ -831,6 +850,7 @@
   Notes.openConversation = openConversation;
   Notes.attachToComposer = attachToComposer;
   Notes.replaceComposerAttachment = replaceComposerAttachment;
+  Notes.removeComposerAttachment = removeComposerAttachment;
   Notes.handleComposerCommentRemoved = handleComposerCommentRemoved;
   Notes.refreshContext = refreshContext;
   Notes.mountScratchpadTab ||= () => {};

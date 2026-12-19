@@ -402,7 +402,7 @@
       const res = await Notes.mutate('pad-delete', { id: padId });
       persistedContentByKey.delete(padId);
       saveErrors.delete(padId);
-      Notes.state.attachedComments?.delete(`notes:pad:${padId}`);
+      Notes.removeComposerAttachment?.(`notes:pad:${padId}`);
       const nextActive = res?.result?.activePadId || '';
       if (Notes.state.activePadId === padId) {
         Notes.state.activePadId = nextActive;

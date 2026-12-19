@@ -49,7 +49,7 @@ describe('hub-manifest.json, sidecar.json & package-lock.json alignment', () => 
   it('validates shipped hub-manifest.json, sidecar.json, and strict sidecar lint cleanly', () => {
     const res = validateRepoManifests(REPO_ROOT, { sidecarRaw: readCommittedRaw('sidecar.json') });
     assert.deepEqual(res.errors, []);
-    assert.deepEqual(res.warnings, []);
+    assert.equal(res.warnings.every((w) => w.advisory === true), true, JSON.stringify(res.warnings));
     assert.equal(res.valid, true);
 
     const workingSidecarRes = validateSidecarJson(readJson('sidecar.json'), {
@@ -63,7 +63,7 @@ describe('hub-manifest.json, sidecar.json & package-lock.json alignment', () => 
 
     const strictLint = lintPluginOrSidecar(REPO_ROOT, { strict: true });
     assert.deepEqual(strictLint.errors, []);
-    assert.deepEqual(strictLint.warnings, []);
+    assert.equal(strictLint.warnings.every((w) => w.advisory === true), true, JSON.stringify(strictLint.warnings));
     assert.equal(strictLint.valid, true);
   });
 
@@ -287,7 +287,7 @@ describe('hub-manifest.json, sidecar.json & package-lock.json alignment', () => 
         watch_files: ['server.mjs'],
         ui_config: {
           ...baseSidecar.ui_config,
-          views: [{ ...baseSidecar.ui_config.views[0], show_in_toolbar: true }],
+          views: [{ ...baseSidecar.ui_config.views[0], show_in_toolbar: true, hide_floating_composer: true }],
         },
         agent_permissions: { ...baseSidecar.agent_permissions, workspace_uris: [] },
       };

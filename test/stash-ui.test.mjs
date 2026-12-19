@@ -1573,6 +1573,95 @@ describe('2.39.0 Stateful Composer Attachment Lifecycle (Stash)', () => {
       await env.cleanup();
     }
   });
+
+  it('2.41.3 removeArtifactComment on Detach menu, Delete Card, Dispatch, and openExternal on markdown links', async () => {
+    const env = await createStashTestEnv({
+      seedActions: [
+        {
+          action: 'stash-add',
+          payload: {
+            text: 'Check [docs](https://example.com/guide) before shipping',
+            workspacePath: 'c:/Users/dev/antigravity-notes',
+            originConversationId: '11111111-2222-3333-4444-555555555555',
+            originConversationTitle: 'Notes UI Thread',
+          },
+        },
+        {
+          action: 'stash-add',
+          payload: {
+            text: 'Second attached card for delete test',
+            workspacePath: 'c:/Users/dev/antigravity-notes',
+            originConversationId: '11111111-2222-3333-4444-555555555555',
+            originConversationTitle: 'Notes UI Thread',
+          },
+        },
+      ],
+    });
+    try {
+      const { win, doc, postedMessages } = env;
+      const cards = [...doc.querySelectorAll('#card-list .notes-card')];
+      assert.equal(cards.length, 2);
+      const firstId = cards[0].dataset.cardId;
+      const secondId = cards[1].dataset.cardId;
+
+      // 1. Attach first card, then click Detach from Composer in context menu
+      cards[0].querySelector('[data-action="attach-composer"]').click();
+      await flushAsync();
+      assert.equal(win.Notes.state.attachedComments.has(`notes:card:${firstId}`), true);
+
+      doc.querySelector(`#card-list .notes-card[data-card-id="${firstId}"] .notes-card-more-btn`).click();
+      await flushAsync();
+      const detachItem = [...doc.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent.includes('Detach from Composer'));
+      assert.ok(detachItem, 'Expected Detach from Composer menu item');
+      detachItem.click();
+      await flushAsync();
+      assert.equal(win.Notes.state.attachedComments.has(`notes:card:${firstId}`), false);
+      assert.equal(
+        postedMessages.some((m) => m?.type === 'remove-artifact-comment' && m.payload?.id === `notes:card:${firstId}`),
+        true
+      );
+
+      // 2. Attach second card, then Delete Card -> must emit remove-artifact-comment
+      doc.querySelector(`#card-list .notes-card[data-card-id="${secondId}"] [data-action="attach-composer"]`).click();
+      await flushAsync();
+      doc.querySelector(`#card-list .notes-card[data-card-id="${secondId}"] .notes-card-more-btn`).click();
+      await flushAsync();
+      const deleteItem = [...doc.querySelectorAll('[role="menuitem"]')].find((el) => el.textContent.includes('Delete Card'));
+      assert.ok(deleteItem);
+      deleteItem.click();
+      await flushAsync();
+      assert.equal(
+        postedMessages.some((m) => m?.type === 'remove-artifact-comment' && m.payload?.id === `notes:card:${secondId}`),
+        true
+      );
+
+      // 3. Re-attach first card and dispatch it -> must emit remove-artifact-comment
+      postedMessages.length = 0;
+      doc.querySelector(`#card-list .notes-card[data-card-id="${firstId}"] [data-action="attach-composer"]`).click();
+      await flushAsync();
+      doc.querySelector(`#card-list .notes-card[data-card-id="${firstId}"] .notes-send-btn`).click();
+      await flushAsync();
+      assert.equal(
+        postedMessages.some((m) => m?.type === 'remove-artifact-comment' && m.payload?.id === `notes:card:${firstId}`),
+        true
+      );
+
+      // 4. External markdown link click delegates to open-external when hosted
+      postedMessages.length = 0;
+      const extLink = doc.createElement('a');
+      extLink.setAttribute('href', 'https://example.com/guide');
+      doc.body.appendChild(extLink);
+      const clickEv = new win.MouseEvent('click', { bubbles: true, cancelable: true, button: 0 });
+      extLink.dispatchEvent(clickEv);
+      assert.equal(clickEv.defaultPrevented, true);
+      assert.deepEqual(
+        postedMessages.find((m) => m?.type === 'open-external'),
+        { type: 'open-external', payload: { url: 'https://example.com/guide' } }
+      );
+    } finally {
+      await env.cleanup();
+    }
+  });
 });
 
 

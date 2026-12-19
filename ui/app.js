@@ -684,13 +684,53 @@
       Notes.flushPendingScratchpadSave?.();
       disconnectSse();
     };
+    const onExternalLinkClick = (ev) => {
+      if (!ev || ev.defaultPrevented || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey) {
+        return;
+      }
+      if (typeof ev.button === 'number' && ev.button !== 0) {
+        return;
+      }
+      const link = ev.target?.closest?.('a[href]');
+      if (!link) return;
+      const rawHref = String(link.getAttribute?.('href') || '').trim();
+      if (!rawHref || rawHref.length > 8192 || !/^https?:\/\//i.test(rawHref)) {
+        return;
+      }
+      const hosted = Boolean(
+        (win.parent && win.parent !== win) || typeof win.sidecar?.ui?.openExternal === 'function'
+      );
+      if (!hosted) return;
+      let parsed;
+      try {
+        parsed = new (win.URL || URL)(rawHref);
+      } catch {
+        return;
+      }
+      if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || parsed.username || parsed.password || parsed.href.length > 8192) {
+        return;
+      }
+      if (typeof win.AgyShell?.openExternal === 'function') {
+        if (win.AgyShell.openExternal(parsed.href)) ev.preventDefault();
+      } else if (typeof win.sidecar?.ui?.openExternal === 'function') {
+        win.sidecar.ui.openExternal(parsed.href);
+        ev.preventDefault();
+      } else if (win.parent && win.parent !== win) {
+        try {
+          win.parent.postMessage({ type: 'open-external', payload: { url: parsed.href } }, '*');
+          ev.preventDefault();
+        } catch {}
+      }
+    };
 
     win.addEventListener?.('message', onHostMessage);
     doc.addEventListener?.('visibilitychange', onDocVisibility);
+    doc.addEventListener?.('click', onExternalLinkClick);
     win.addEventListener?.('pagehide', onPageHide);
     cleanups.push(() => {
       win.removeEventListener?.('message', onHostMessage);
       doc.removeEventListener?.('visibilitychange', onDocVisibility);
+      doc.removeEventListener?.('click', onExternalLinkClick);
       win.removeEventListener?.('pagehide', onPageHide);
     });
 

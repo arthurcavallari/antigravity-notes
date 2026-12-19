@@ -13,7 +13,8 @@
       {
         "entrypoint": "SIDECAR_UI_ENTRYPOINT_AUX_PANE",
         "path": "/",
-        "title": "Notes"
+        "title": "Notes",
+        "show_in_toolbar": true
       }
     ]
   },

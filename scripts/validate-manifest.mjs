@@ -42,7 +42,7 @@ export function validateRepoManifests(repoRoot = REPO_ROOT, { sidecarRaw } = {})
   });
 
   const KNOWN_239_CLI_SKEW_WARN_RE =
-    /"(?:watch_files|watchFiles|(?:ui_config|uiConfig)\.views\[\d+\]\.(?:show_in_toolbar|showInToolbar))" is not a recognized (?:SidecarConfig|SidecarUIView) field\.$/;
+    /"(?:watch_files|watchFiles|(?:ui_config|uiConfig)\.views\[\d+\]\.(?:show_in_toolbar|showInToolbar|hide_floating_composer|hideFloatingComposer))" is not a recognized (?:SidecarConfig|SidecarUIView) field\.$/;
   const errors = [...sidecarResult.errors, ...hubResult.errors];
   const warnings = [...sidecarResult.warnings, ...hubResult.warnings].map((w) =>
     w?.ruleId === 'SIDECAR-DRIFT-04' && KNOWN_239_CLI_SKEW_WARN_RE.test(String(w.message || ''))

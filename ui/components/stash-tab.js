@@ -1063,6 +1063,18 @@
           label: state.attachedComments?.has(cardCommentId) ? 'Update Composer Attachment' : 'Attach to Composer',
           onClick: attachCardToComposer,
         },
+        ...(state.attachedComments?.has(cardCommentId)
+          ? [{
+              id: 'detach',
+              icon: 'link_off',
+              label: 'Detach from Composer',
+              onClick: () => {
+                if (Notes.removeComposerAttachment?.(cardCommentId)) {
+                  ui.showToast('Detached from composer', { durationMs: 2000 });
+                }
+              },
+            }]
+          : []),
         {
           id: 'new',
           icon: 'open_in_new',
@@ -1102,7 +1114,7 @@
           danger: true,
           onClick: async () => {
             state.selectedIds.delete(card.id);
-            state.attachedComments?.delete(cardCommentId);
+            Notes.removeComposerAttachment?.(cardCommentId);
             await Notes.mutate('stash-delete', { ids: [card.id] });
           },
         },
@@ -1362,6 +1374,9 @@
               className: 'agy-btn agy-btn-ghost',
               onClick: async () => {
                 try {
+                  for (const sentCard of sentCards) {
+                    Notes.removeComposerAttachment?.(`notes:card:${sentCard.id}`);
+                  }
                   await Notes.mutate('stash-clear-sent', {
                     scope: state.stashFilter,
                     workspacePath: state.workspacePath,
