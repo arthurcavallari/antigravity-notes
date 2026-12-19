@@ -201,8 +201,16 @@
           Notes.state.activePadId = resolvedId;
         }
         if (resolvedId) {
-          persistedContentByKey.set(resolvedId, String(savedPad?.content ?? snapshot.content));
+          const savedContent = String(savedPad?.content ?? snapshot.content);
+          persistedContentByKey.set(resolvedId, savedContent);
           saveErrors.delete(resolvedId);
+          const padCommentId = `notes:pad:${resolvedId}`;
+          if (Notes.state.attachedComments?.has(padCommentId) && savedContent.trim()) {
+            Notes.replaceComposerAttachment?.(padCommentId, savedContent, {
+              selection: savedContent,
+              pageTitle: `${savedPad?.title || 'Scratchpad'} — Scratchpad`,
+            });
+          }
         }
         saveErrors.delete(scopeKey);
         if (snapshot.padId) {
@@ -394,6 +402,7 @@
       const res = await Notes.mutate('pad-delete', { id: padId });
       persistedContentByKey.delete(padId);
       saveErrors.delete(padId);
+      Notes.state.attachedComments?.delete(`notes:pad:${padId}`);
       const nextActive = res?.result?.activePadId || '';
       if (Notes.state.activePadId === padId) {
         Notes.state.activePadId = nextActive;
@@ -647,6 +656,33 @@
     }
   }
 
+  function handleAttachSelectionToComposer() {
+    const snippet = Notes.state.selectedPadText.trim();
+    if (!snippet) {
+      return;
+    }
+    const pads = Notes.listScopePads();
+    const activePad = pads.find((p) => p.id === Notes.state.activePadId) || pads[0] || null;
+    const padId = activePad?.id || 'draft';
+    const padTitle = activePad?.title || 'Scratchpad';
+    const commentId = `notes:pad:${padId}`;
+    const wasAttached = Boolean(Notes.state.attachedComments?.has(commentId));
+    clearEditorSelectionKeepText();
+    const ok = Notes.attachToComposer?.({
+      commentId,
+      kind: 'pad',
+      itemId: padId,
+      text: snippet,
+      selection: snippet,
+      pageTitle: `${padTitle} — Scratchpad`,
+      sidecarViewLink: 'sidecar://antigravity-notes/',
+      fallbackConversationId: Notes.state.conversationId,
+    });
+    if (ok) {
+      ui.showToast(wasAttached ? 'Updated composer attachment' : 'Attached selection to composer', { durationMs: 2200 });
+    }
+  }
+
   function buildScratchpadExportPayload() {
     flushPendingScratchpadSave();
     const pads = Notes.listScopePads();
@@ -827,6 +863,10 @@
     }
 
     syncSaveStatus();
+    if (els.attachedBadge) {
+      const padAttached = Boolean(activeId && Notes.state.attachedComments?.has(`notes:pad:${activeId}`));
+      els.attachedBadge.classList.toggle('hidden', !padAttached);
+    }
     const hasSel = Boolean(Notes.state.selectedPadText.trim());
     els.toolbar.classList.toggle('has-selection', hasSel);
     els.idleSlot.classList.toggle('hidden', hasSel);
@@ -934,6 +974,15 @@
       'aria-label': 'Editor mode',
     });
     const status = ui.el('span', { id: 'pad-status', className: 'notes-pad-status' }, 'Saved');
+    const attachedBadge = ui.el(
+      'span',
+      {
+        id: 'pad-attached-badge',
+        className: 'agy-badge ok notes-attached-badge hidden',
+        title: 'Attached to Antigravity composer (live-updates on save)',
+      },
+      'Attached'
+    );
     const exportBtn = ui.el('button', {
       type: 'button',
       id: 'pad-export-btn',
@@ -942,7 +991,7 @@
       'aria-label': 'Export Markdown',
       innerHTML: ui.iconSvg('download', 15),
     });
-    const idleSlot = ui.el('div', { id: 'pad-idle-slot', className: 'notes-pad-slot' }, status);
+    const idleSlot = ui.el('div', { id: 'pad-idle-slot', className: 'notes-pad-slot' }, status, attachedBadge);
 
     const toStashBtn = ui.el(
       'button',
@@ -953,6 +1002,16 @@
         title: 'Promote selection to Stash',
       },
       '→ Stash'
+    );
+    const attachSelBtn = ui.el(
+      'button',
+      {
+        type: 'button',
+        id: 'pad-attach-sel-btn',
+        className: 'agy-btn agy-btn-outline',
+        title: 'Attach selection to Active Chat Composer',
+      },
+      'Attach'
     );
     const sendSelBtn = ui.el(
       'button',
@@ -972,7 +1031,7 @@
       'aria-label': 'Start New Chat with selection',
       innerHTML: ui.iconSvg('open_in_new', 14),
     });
-    const selSlot = ui.el('div', { id: 'pad-sel-slot', className: 'notes-pad-slot hidden' }, toStashBtn, sendSelBtn, newChatBtn);
+    const selSlot = ui.el('div', { id: 'pad-sel-slot', className: 'notes-pad-slot hidden' }, toStashBtn, attachSelBtn, sendSelBtn, newChatBtn);
     const toolbar = ui.el('div', { id: 'pad-toolbar', className: 'agy-toolbar notes-pad-toolbar' }, modeToggle, idleSlot, selSlot, exportBtn);
     const padHeader = ui.el('div', { className: 'notes-pad-header' }, navBar, toolbar);
 
@@ -1002,9 +1061,11 @@
       idleSlot,
       selSlot,
       status,
+      attachedBadge,
       addInlineBtn,
       exportBtn,
       toStashBtn,
+      attachSelBtn,
       sendSelBtn,
       newChatBtn,
       editor,
@@ -1034,6 +1095,7 @@
 
     selSlot.addEventListener('mousedown', (ev) => ev.preventDefault?.());
     toStashBtn.addEventListener('click', handlePromoteSelectionToStash);
+    attachSelBtn.addEventListener('click', handleAttachSelectionToComposer);
     sendSelBtn.addEventListener('click', () => handleDispatchSelection('active'));
     newChatBtn.addEventListener('click', () => handleDispatchSelection('new'));
 

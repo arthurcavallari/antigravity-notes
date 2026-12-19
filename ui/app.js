@@ -617,6 +617,14 @@
         Notes.refreshContext({ workspaceUris: Array.isArray(uris) ? uris : [] }).catch(() => {});
       });
     }
+    if (typeof win.AgyShell?.onArtifactCommentRemoved === 'function') {
+      const unsubCommentRemoved = win.AgyShell.onArtifactCommentRemoved((removedId) => {
+        Notes.handleComposerCommentRemoved?.(removedId);
+      });
+      if (typeof unsubCommentRemoved === 'function') {
+        cleanups.push(unsubCommentRemoved);
+      }
+    }
 
     const onHostMessage = (ev) => {
       if (ev?.source && win.parent && ev.source !== win.parent && ev.source !== win) {
@@ -656,6 +664,8 @@
             Notes.refreshContext().catch(() => {});
           }
         }
+      } else if (d.type === 'artifact-comment-removed' && typeof win.AgyShell?.onArtifactCommentRemoved !== 'function') {
+        Notes.handleComposerCommentRemoved?.(d.payload?.id ?? d.id);
       } else if (d.type === 'theme-change' && d.payload && !win.AgyShell) {
         applyThemePayloadFallback(d.payload);
       }

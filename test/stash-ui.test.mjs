@@ -1515,4 +1515,64 @@ describe('Native Antigravity Typography, Control Sizing & Onyx Toggle-Group Pari
   });
 });
 
+describe('2.39.0 Stateful Composer Attachment Lifecycle (Stash)', () => {
+  it('attaches Stash card via add-artifact-comment, live-updates via replace-artifact-comment on edit, and clears badge on artifact-comment-removed', async () => {
+    const env = await createStashTestEnv({
+      seedActions: [
+        {
+          action: 'stash-add',
+          payload: {
+            text: 'Initial composer attachment note #api',
+            workspacePath: 'c:/Users/dev/antigravity-notes',
+            originConversationId: '11111111-2222-3333-4444-555555555555',
+            originConversationTitle: 'Notes UI Thread',
+          },
+        },
+      ],
+    });
+    try {
+      const { win, doc, postedMessages } = env;
+      const cardEl = doc.querySelector('#card-list .notes-card');
+      assert.ok(cardEl);
+      const cardId = cardEl.dataset.cardId;
+      const expectedCommentId = `notes:card:${cardId}`;
+
+      const attachBtn = cardEl.querySelector('[data-action="attach-composer"]');
+      assert.ok(attachBtn, 'Expected Attach to Composer button on Stash card');
+      attachBtn.click();
+      await flushAsync();
+
+      const addMsg = postedMessages.find((m) => m?.type === 'add-artifact-comment');
+      assert.ok(addMsg, 'Expected add-artifact-comment postMessage');
+      assert.equal(addMsg.payload.id, expectedCommentId);
+      assert.equal(addMsg.payload.comment, 'Initial composer attachment note #api');
+      assert.equal(addMsg.payload.fallbackConversationId, '11111111-2222-3333-4444-555555555555');
+      assert.ok(doc.querySelector(`[data-attached-badge="${cardId}"]`), 'Expected Attached badge on card');
+
+      // Edit card inline -> must emit replace-artifact-comment with updated text
+      doc.querySelector('#card-list .notes-card-body').click();
+      const editInput = doc.querySelector('#card-list .notes-edit-textarea');
+      editInput.value = 'Edited composer attachment note #api #ready';
+      doc.querySelector('#card-list [data-edit-action="save"]').click();
+      await flushAsync();
+
+      const replaceMsg = postedMessages.find((m) => m?.type === 'replace-artifact-comment');
+      assert.ok(replaceMsg, 'Expected replace-artifact-comment on attached card edit');
+      assert.equal(replaceMsg.payload.id, expectedCommentId);
+      assert.equal(replaceMsg.payload.comment, 'Edited composer attachment note #api #ready');
+
+      // Host sends artifact-comment-removed -> clears Attached badge
+      const rmEv = new win.Event('message');
+      rmEv.data = { type: 'artifact-comment-removed', payload: { id: expectedCommentId } };
+      rmEv.source = win.parent;
+      win.dispatchEvent(rmEv);
+      await flushAsync();
+
+      assert.equal(doc.querySelector(`[data-attached-badge="${cardId}"]`), null, 'Attached badge must clear on removal');
+    } finally {
+      await env.cleanup();
+    }
+  });
+});
+
 

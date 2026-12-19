@@ -23,6 +23,8 @@
       'M480-80q-82 0-155-31.5t-127.5-86Q143-252 111.5-325T80-480q0-83 32.5-156t88-127Q256-817 330-848.5T488-880q80 0 151 27.5t124.5 76q53.5 48.5 85 115T880-518q0 115-70 176.5T640-280h-74q-9 0-12.5 5t-3.5 11q0 12 15 34.5t15 51.5q0 50-27.5 74T480-80Zm0-400Zm-220 40q26 0 43-17t17-43q0-26-17-43t-43-17q-26 0-43 17t-17 43q0 26 17 43t43 17Zm120-160q26 0 43-17t17-43q0-26-17-43t-43-17q-26 0-43 17t-17 43q0 26 17 43t43 17Zm200 0q26 0 43-17t17-43q0-26-17-43t-43-17q-26 0-43 17t-17 43q0 26 17 43t43 17Zm120 160q26 0 43-17t17-43q0-26-17-43t-43-17q-26 0-43 17t-17 43q0 26 17 43t43 17Z',
     drag_indicator:
       'M360-160q-33 0-56.5-23.5T280-240q0-33 23.5-56.5T360-320q33 0 56.5 23.5T440-240q0 33-23.5 56.5T360-160Zm240 0q-33 0-56.5-23.5T520-240q0-33 23.5-56.5T600-320q33 0 56.5 23.5T680-240q0 33-23.5 56.5T600-160ZM360-400q-33 0-56.5-23.5T280-480q0-33 23.5-56.5T360-560q33 0 56.5 23.5T440-480q0 33-23.5 56.5T360-400Zm240 0q-33 0-56.5-23.5T520-480q0-33 23.5-56.5T600-560q33 0 56.5 23.5T680-480q0 33-23.5 56.5T600-400ZM360-640q-33 0-56.5-23.5T280-720q0-33 23.5-56.5T360-800q33 0 56.5 23.5T440-720q0 33-23.5 56.5T360-640Zm240 0q-33 0-56.5-23.5T520-720q0-33 23.5-56.5T600-800q33 0 56.5 23.5T680-720q0 33-23.5 56.5T600-640Z',
+    add_comment:
+      'M440-400h80v-120h120v-80H520v-120h-80v120H320v80h120v120ZM80-80v-720q0-33 23.5-56.5T160-880h640q33 0 56.5 23.5T880-800v480q0 33-23.5 56.5T800-240H240L80-80Zm126-240h594v-480H160v525l46-45Zm-46 0v-480 480Z',
   });
 
   const PALETTE = Object.freeze([
@@ -130,6 +132,7 @@
     selectedPadText: '',
     lastCopiedText: '',
     lastDownload: null,
+    attachedComments: new Map(),
   });
   Object.defineProperty(state, 'scope', {
     configurable: true,
@@ -479,6 +482,7 @@
     const ids = list.map((c) => c.id).filter(Boolean);
     for (const id of ids) {
       state.selectedIds.delete(id);
+      state.attachedComments.delete(`notes:card:${id}`);
     }
     if (ids.length > 0) {
       await mutate('stash-mark-sent', {
@@ -648,6 +652,119 @@
     return true;
   }
 
+  function resolveFallbackConversationId(explicitId = '') {
+    if (isRealConv(explicitId)) return explicitId.trim();
+    if (isRealConv(state.conversationId)) return state.conversationId.trim();
+    return '';
+  }
+
+  function attachToComposer({
+    commentId,
+    kind = 'card',
+    itemId = '',
+    text = '',
+    selection = '',
+    pageTitle = 'Antigravity Notes',
+    uri = '',
+    sidecarViewLink = 'sidecar://antigravity-notes/',
+    fallbackConversationId = '',
+  } = {}) {
+    const id = String(commentId || '').trim();
+    const comment = String(text || '').trim();
+    if (!id || !comment) {
+      return false;
+    }
+    const targetUri = String(uri || sidecarViewLink || 'sidecar://antigravity-notes/').trim();
+    const resolvedFallback = resolveFallbackConversationId(fallbackConversationId);
+    if (state.attachedComments.has(id)) {
+      return replaceComposerAttachment(id, comment, {
+        selection,
+        pageTitle,
+        uri: targetUri,
+        sidecarViewLink,
+      });
+    }
+    const payload = {
+      id,
+      uri: targetUri,
+      comment,
+      ...(selection ? { selection: String(selection) } : {}),
+      ...(pageTitle ? { pageTitle: String(pageTitle) } : {}),
+      ...(sidecarViewLink ? { sidecarViewLink: String(sidecarViewLink) } : {}),
+      ...(resolvedFallback ? { fallbackConversationId: resolvedFallback } : {}),
+    };
+    if (typeof win.AgyShell?.addArtifactComment === 'function') {
+      win.AgyShell.addArtifactComment(payload);
+    } else if (typeof win.sidecar?.ui?.addArtifactComment === 'function') {
+      win.sidecar.ui.addArtifactComment(payload);
+    } else {
+      win.parent?.postMessage?.({ type: 'add-artifact-comment', payload }, '*');
+    }
+    state.attachedComments.set(id, {
+      kind,
+      itemId,
+      text: comment,
+      selection: selection ? String(selection) : '',
+      pageTitle: String(pageTitle || ''),
+      uri: targetUri,
+      sidecarViewLink: String(sidecarViewLink || ''),
+      fallbackConversationId: resolvedFallback,
+    });
+    Notes.renderAll?.();
+    return true;
+  }
+
+  function replaceComposerAttachment(commentId, nextText, nextOverrides = {}) {
+    const id = String(commentId || '').trim();
+    const prev = id ? state.attachedComments.get(id) : null;
+    if (!prev) {
+      return false;
+    }
+    const comment = String(nextText ?? prev.text ?? '').trim();
+    if (!comment) {
+      return false;
+    }
+    const nextSel = nextOverrides.selection !== undefined ? String(nextOverrides.selection || '') : prev.selection;
+    const nextTitle = nextOverrides.pageTitle || prev.pageTitle || 'Antigravity Notes';
+    const nextLink = nextOverrides.sidecarViewLink || prev.sidecarViewLink || 'sidecar://antigravity-notes/';
+    const nextUri = nextOverrides.uri || prev.uri || nextLink;
+    const payload = {
+      id,
+      uri: nextUri,
+      comment,
+      ...(nextSel ? { selection: nextSel } : {}),
+      ...(nextTitle ? { pageTitle: nextTitle } : {}),
+      ...(nextLink ? { sidecarViewLink: nextLink } : {}),
+    };
+    if (typeof win.AgyShell?.replaceArtifactComment === 'function') {
+      win.AgyShell.replaceArtifactComment(payload);
+    } else if (typeof win.sidecar?.ui?.replaceArtifactComment === 'function') {
+      win.sidecar.ui.replaceArtifactComment(payload);
+    } else {
+      win.parent?.postMessage?.({ type: 'replace-artifact-comment', payload }, '*');
+    }
+    state.attachedComments.set(id, {
+      ...prev,
+      text: comment,
+      selection: nextSel,
+      pageTitle: nextTitle,
+      uri: nextUri,
+      sidecarViewLink: nextLink,
+    });
+    Notes.renderAll?.();
+    return true;
+  }
+
+  function handleComposerCommentRemoved(removedId) {
+    const id = String(removedId || '').trim();
+    if (!id || !state.attachedComments.has(id)) {
+      return false;
+    }
+    state.attachedComments.delete(id);
+    Notes.renderAll?.();
+    return true;
+  }
+
   async function refreshContext(overrides = {}) {
     const rawConv = overrides.conversationId !== undefined ? String(overrides.conversationId || '').trim() : state.rawConversationId;
     state.rawConversationId = rawConv;
@@ -712,6 +829,9 @@
   Notes.exportMarkdownFile = exportMarkdownFile;
   Notes.openExportMenu = openExportMenu;
   Notes.openConversation = openConversation;
+  Notes.attachToComposer = attachToComposer;
+  Notes.replaceComposerAttachment = replaceComposerAttachment;
+  Notes.handleComposerCommentRemoved = handleComposerCommentRemoved;
   Notes.refreshContext = refreshContext;
   Notes.mountScratchpadTab ||= () => {};
   Notes.renderScratchpadTab ||= () => {};

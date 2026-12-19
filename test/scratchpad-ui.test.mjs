@@ -1670,3 +1670,61 @@ describe('Antigravity 2.38.0 SafeContentFrame (blob: + PatchedES + __ANTIGRAVITY
     }
   });
 });
+
+describe('2.39.0 Stateful Composer Attachment Lifecycle (Scratchpad)', () => {
+  it('attaches Scratchpad selection via #pad-attach-sel-btn, live-updates on pad save, and clears #pad-attached-badge on artifact-comment-removed', async () => {
+    const env = await createScratchpadTestEnv();
+    try {
+      const { win, doc } = env;
+      const postedMessages = [];
+      win.parent.postMessage = (msg) => postedMessages.push(msg);
+      win.Notes.state.surface = 'scratchpad';
+      win.Notes.renderAll();
+      await flushAsync(8);
+
+      const editor = doc.getElementById('pad-editor');
+      const padText = 'Draft architecture notes\nVerify 2.39.0 replaceArtifactComment';
+      editor.value = padText;
+      editor.dispatchEvent(new win.Event('input', { bubbles: true }));
+      await win.Notes.flushPendingScratchpadSave();
+      await flushAsync(8);
+
+      const activePad = win.Notes.listScopePads()[0];
+      assert.ok(activePad?.id);
+      const expectedCommentId = `notes:pad:${activePad.id}`;
+
+      editor.selectionStart = 0;
+      editor.selectionEnd = padText.length;
+      editor.dispatchEvent(new win.Event('select', { bubbles: true }));
+      const attachSelBtn = doc.getElementById('pad-attach-sel-btn');
+      assert.ok(attachSelBtn);
+      attachSelBtn.click();
+      await flushAsync();
+
+      const addMsg = postedMessages.find((m) => m?.type === 'add-artifact-comment');
+      assert.ok(addMsg, 'Expected add-artifact-comment from Scratchpad');
+      assert.equal(addMsg.payload.id, expectedCommentId);
+      assert.equal(doc.getElementById('pad-attached-badge').classList.contains('hidden'), false);
+
+      editor.value = 'Updated architecture notes for composer pill';
+      editor.dispatchEvent(new win.Event('input', { bubbles: true }));
+      await win.Notes.flushPendingScratchpadSave();
+      await flushAsync(8);
+
+      const replaceMsg = postedMessages.find((m) => m?.type === 'replace-artifact-comment');
+      assert.ok(replaceMsg, 'Expected replace-artifact-comment on attached Scratchpad save');
+      assert.equal(replaceMsg.payload.id, expectedCommentId);
+      assert.equal(replaceMsg.payload.comment, 'Updated architecture notes for composer pill');
+
+      const rmEv = new win.Event('message');
+      rmEv.data = { type: 'artifact-comment-removed', payload: { id: expectedCommentId } };
+      rmEv.source = win.parent;
+      win.dispatchEvent(rmEv);
+      await flushAsync();
+
+      assert.equal(doc.getElementById('pad-attached-badge').classList.contains('hidden'), true);
+    } finally {
+      await env.cleanup();
+    }
+  });
+});

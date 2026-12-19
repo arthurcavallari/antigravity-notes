@@ -275,4 +275,34 @@ describe('hub-manifest.json, sidecar.json & package-lock.json alignment', () => 
       rmSync(tmp, { recursive: true, force: true });
     }
   });
+
+  it('2.39.0: validateRepoManifests keeps valid: true for advisory CLI-skew warnings (watch_files, show_in_toolbar) while failing on unknown fields', () => {
+    const tmp = mkdtempSync(join(tmpdir(), 'notes-manifest-239-'));
+    try {
+      writeFileSync(join(tmp, 'package.json'), readFileSync(join(REPO_ROOT, 'package.json'), 'utf8'));
+      writeFileSync(join(tmp, 'hub-manifest.json'), readFileSync(join(REPO_ROOT, 'hub-manifest.json'), 'utf8'));
+      const baseSidecar = JSON.parse(readCommittedRaw('sidecar.json'));
+      const with239Fields = {
+        ...baseSidecar,
+        watch_files: ['server.mjs'],
+        ui_config: {
+          ...baseSidecar.ui_config,
+          views: [{ ...baseSidecar.ui_config.views[0], show_in_toolbar: true }],
+        },
+        agent_permissions: { ...baseSidecar.agent_permissions, workspace_uris: [] },
+      };
+      const okRes = validateRepoManifests(tmp, { sidecarRaw: JSON.stringify(with239Fields, null, 2) });
+      assert.equal(okRes.valid, true, 'advisory SIDECAR-CLI-SKEW-01 warnings must not fail validateRepoManifests');
+      assert.equal(okRes.warnings.every((w) => w.advisory === true), true);
+
+      const withUnknownField = {
+        ...with239Fields,
+        unknown_bogus_field: true,
+      };
+      const badRes = validateRepoManifests(tmp, { sidecarRaw: JSON.stringify(withUnknownField, null, 2) });
+      assert.equal(badRes.valid, false, 'non-advisory unknown field warning must still fail validateRepoManifests');
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
 });
