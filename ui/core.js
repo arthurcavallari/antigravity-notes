@@ -362,11 +362,23 @@
       state.cards = next.cards
         .filter((c) => Boolean(c) && typeof c === 'object' && !Array.isArray(c))
         .map((c) => ({ ...c, tags: Array.isArray(c.tags) ? [...c.tags] : [] }));
+      const liveCardIds = new Set(state.cards.map((c) => c.id));
+      for (const cid of [...state.attachedComments.keys()]) {
+        if (cid.startsWith('notes:card:') && !liveCardIds.has(cid.slice('notes:card:'.length))) {
+          removeComposerAttachment(cid, { silent: true });
+        }
+      }
     }
     if (Array.isArray(next.scratchpads)) {
       state.scratchpads = next.scratchpads
         .filter((p) => Boolean(p) && typeof p === 'object' && !Array.isArray(p))
         .map((p) => ({ ...p }));
+      const livePadIds = new Set(state.scratchpads.map((p) => p.id));
+      for (const cid of [...state.attachedComments.keys()]) {
+        if (cid.startsWith('notes:pad:') && !livePadIds.has(cid.slice('notes:pad:'.length))) {
+          removeComposerAttachment(cid, { silent: true });
+        }
+      }
     }
     Notes.renderAll?.();
   }
@@ -482,7 +494,7 @@
     const ids = list.map((c) => c.id).filter(Boolean);
     for (const id of ids) {
       state.selectedIds.delete(id);
-      state.attachedComments.delete(`notes:card:${id}`);
+      removeComposerAttachment(`notes:card:${id}`);
     }
     if (ids.length > 0) {
       await mutate('stash-mark-sent', {
@@ -755,6 +767,27 @@
     return true;
   }
 
+  function removeComposerAttachment(commentId, { silent = false } = {}) {
+    const id = String(commentId || '').trim();
+    if (!id || !state.attachedComments.has(id)) {
+      return false;
+    }
+    if (typeof win.AgyShell?.removeArtifactComment === 'function') {
+      win.AgyShell.removeArtifactComment(id);
+    } else if (typeof win.sidecar?.ui?.removeArtifactComment === 'function') {
+      win.sidecar.ui.removeArtifactComment(id);
+    } else if (win.parent && win.parent !== win) {
+      try {
+        win.parent.postMessage({ type: 'remove-artifact-comment', payload: { id } }, '*');
+      } catch {}
+    }
+    state.attachedComments.delete(id);
+    if (!silent) {
+      Notes.renderAll?.();
+    }
+    return true;
+  }
+
   function handleComposerCommentRemoved(removedId) {
     const id = String(removedId || '').trim();
     if (!id || !state.attachedComments.has(id)) {
@@ -831,6 +864,7 @@
   Notes.openConversation = openConversation;
   Notes.attachToComposer = attachToComposer;
   Notes.replaceComposerAttachment = replaceComposerAttachment;
+  Notes.removeComposerAttachment = removeComposerAttachment;
   Notes.handleComposerCommentRemoved = handleComposerCommentRemoved;
   Notes.refreshContext = refreshContext;
   Notes.mountScratchpadTab ||= () => {};

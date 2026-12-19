@@ -41,14 +41,28 @@ export function validateRepoManifests(repoRoot = REPO_ROOT, { sidecarRaw } = {})
     file: 'hub-manifest.json',
   });
 
-  const KNOWN_239_CLI_SKEW_WARN_RE =
-    /"(?:watch_files|watchFiles|(?:ui_config|uiConfig)\.views\[\d+\]\.(?:show_in_toolbar|showInToolbar))" is not a recognized (?:SidecarConfig|SidecarUIView) field\.$/;
+  const KNOWN_239_ROOT_SKEW_RE =
+    /"(?:watch_files|watchFiles)" is not a recognized SidecarConfig field\.$/;
+  const KNOWN_239_VIEW_SKEW_RE =
+    /"(?:ui_config|uiConfig)\.views\[(\d+)\]\.(?:show_in_toolbar|showInToolbar|hide_floating_composer|hideFloatingComposer)" is not a recognized SidecarUIView field\.$/;
+  const sidecarViews = Array.isArray(sidecarJson?.ui_config?.views)
+    ? sidecarJson.ui_config.views
+    : Array.isArray(sidecarJson?.uiConfig?.views)
+      ? sidecarJson.uiConfig.views
+      : [];
   const errors = [...sidecarResult.errors, ...hubResult.errors];
-  const warnings = [...sidecarResult.warnings, ...hubResult.warnings].map((w) =>
-    w?.ruleId === 'SIDECAR-DRIFT-04' && KNOWN_239_CLI_SKEW_WARN_RE.test(String(w.message || ''))
-      ? { ...w, ruleId: 'SIDECAR-CLI-SKEW-01', advisory: true }
-      : w
-  );
+  const warnings = [...sidecarResult.warnings, ...hubResult.warnings].map((w) => {
+    if (w?.ruleId !== 'SIDECAR-DRIFT-04') return w;
+    const msg = String(w.message || '');
+    if (KNOWN_239_ROOT_SKEW_RE.test(msg)) {
+      return { ...w, ruleId: 'SIDECAR-CLI-SKEW-01', advisory: true };
+    }
+    const viewMatch = msg.match(KNOWN_239_VIEW_SKEW_RE);
+    if (viewMatch && sidecarViews[Number(viewMatch[1])]?.entrypoint === 'SIDECAR_UI_ENTRYPOINT_AUX_PANE') {
+      return { ...w, ruleId: 'SIDECAR-CLI-SKEW-01', advisory: true };
+    }
+    return w;
+  });
 
   const hasWorkspaceUris = [
     sidecarJson?.agent_permissions?.workspace_uris,

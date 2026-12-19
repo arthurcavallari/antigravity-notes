@@ -1063,6 +1063,18 @@
           label: state.attachedComments?.has(cardCommentId) ? 'Update Composer Attachment' : 'Attach to Composer',
           onClick: attachCardToComposer,
         },
+        ...(state.attachedComments?.has(cardCommentId)
+          ? [{
+              id: 'detach',
+              icon: 'link_off',
+              label: 'Detach from Composer',
+              onClick: () => {
+                if (Notes.removeComposerAttachment?.(cardCommentId)) {
+                  ui.showToast('Detached from composer', { durationMs: 2000 });
+                }
+              },
+            }]
+          : []),
         {
           id: 'new',
           icon: 'open_in_new',
@@ -1101,9 +1113,13 @@
           label: 'Delete Card',
           danger: true,
           onClick: async () => {
-            state.selectedIds.delete(card.id);
-            state.attachedComments?.delete(cardCommentId);
-            await Notes.mutate('stash-delete', { ids: [card.id] });
+            try {
+              await Notes.mutate('stash-delete', { ids: [card.id] });
+              state.selectedIds.delete(card.id);
+              Notes.removeComposerAttachment?.(cardCommentId);
+            } catch (err) {
+              ui.showToast(Notes.formatApiError?.(err) || err?.message || 'Failed to delete card', { error: true });
+            }
           },
         },
       ]);
@@ -1368,8 +1384,11 @@
                     allWorkspacePaths: state.allWorkspacePaths,
                     conversationId: state.conversationId,
                   });
+                  for (const sentCard of sentCards) {
+                    Notes.removeComposerAttachment?.(`notes:card:${sentCard.id}`);
+                  }
                 } catch (err) {
-                  ui.showToast(err?.message || 'Failed to clear sent cards', { error: true });
+                  ui.showToast(Notes.formatApiError?.(err) || err?.message || 'Failed to clear sent cards', { error: true });
                 }
               },
             },

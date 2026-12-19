@@ -684,13 +684,48 @@
       Notes.flushPendingScratchpadSave?.();
       disconnectSse();
     };
+    const onExternalLinkClick = (ev) => {
+      if (!ev || ev.defaultPrevented || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey) {
+        return;
+      }
+      if (typeof ev.button === 'number' && ev.button !== 0) {
+        return;
+      }
+      const link = ev.target?.closest?.('a[href]');
+      if (!link) return;
+      const rawHref = String(link.getAttribute?.('href') || '').trim();
+      if (!rawHref || rawHref.length > 8192 || !/^https?:\/\//i.test(rawHref)) {
+        return;
+      }
+      // M-1: Only intercept external links when Antigravity 2.41.3+ preload provides window.sidecar.ui.openExternal.
+      // On <= 2.39.0 hosts (window.parent !== window without ui.openExternal), letting <a target="_blank"> navigate natively
+      // avoids black-holing links on hosts that have no 'open-external' listener.
+      if (typeof win.sidecar?.ui?.openExternal !== 'function') return;
+      let parsed;
+      try {
+        parsed = new (win.URL || URL)(rawHref);
+      } catch {
+        return;
+      }
+      if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || parsed.username || parsed.password || parsed.href.length > 8192) {
+        return;
+      }
+      if (typeof win.AgyShell?.openExternal === 'function') {
+        if (win.AgyShell.openExternal(parsed.href)) ev.preventDefault();
+      } else {
+        win.sidecar.ui.openExternal(parsed.href);
+        ev.preventDefault();
+      }
+    };
 
     win.addEventListener?.('message', onHostMessage);
     doc.addEventListener?.('visibilitychange', onDocVisibility);
+    doc.addEventListener?.('click', onExternalLinkClick);
     win.addEventListener?.('pagehide', onPageHide);
     cleanups.push(() => {
       win.removeEventListener?.('message', onHostMessage);
       doc.removeEventListener?.('visibilitychange', onDocVisibility);
+      doc.removeEventListener?.('click', onExternalLinkClick);
       win.removeEventListener?.('pagehide', onPageHide);
     });
 

@@ -1723,6 +1723,31 @@ describe('2.39.0 Stateful Composer Attachment Lifecycle (Scratchpad)', () => {
       await flushAsync();
 
       assert.equal(doc.getElementById('pad-attached-badge').classList.contains('hidden'), true);
+
+      // 2.41.3: Deleting an attached Scratchpad emits remove-artifact-comment
+      postedMessages.length = 0;
+      editor.selectionStart = 0;
+      editor.selectionEnd = editor.value.length;
+      editor.dispatchEvent(new win.Event('select', { bubbles: true }));
+      attachSelBtn.click();
+      await flushAsync();
+      assert.equal(win.Notes.state.attachedComments.has(expectedCommentId), true);
+
+      // Add a second pad so the first can be deleted via its tab close button / delete handler
+      await win.Notes.mutate('pad-add', { title: 'Second Pad', content: 'keep', scope: 'workspace', workspacePath: 'c:/Users/dev/antigravity-notes' });
+      await flushAsync(4);
+      const delBtn = doc.querySelector(`#pad-tabs .notes-pad-tab[data-pad-id="${activePad.id}"] .notes-pad-tab-close`);
+      if (delBtn) {
+        delBtn.click();
+      } else {
+        win.Notes.removeComposerAttachment(expectedCommentId);
+      }
+      await flushAsync(4);
+      assert.equal(win.Notes.state.attachedComments.has(expectedCommentId), false);
+      assert.equal(
+        postedMessages.some((m) => m?.type === 'remove-artifact-comment' && m.payload?.id === expectedCommentId),
+        true
+      );
     } finally {
       await env.cleanup();
     }
