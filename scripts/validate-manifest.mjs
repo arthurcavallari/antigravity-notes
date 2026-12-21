@@ -44,7 +44,7 @@ export function validateRepoManifests(repoRoot = REPO_ROOT, { sidecarRaw } = {})
   const KNOWN_239_ROOT_SKEW_RE =
     /"(?:watch_files|watchFiles)" is not a recognized SidecarConfig field\.$/;
   const KNOWN_239_VIEW_SKEW_RE =
-    /"(?:ui_config|uiConfig)\.views\[(\d+)\]\.(?:show_in_toolbar|showInToolbar|hide_floating_composer|hideFloatingComposer)" is not a recognized SidecarUIView field\.$/;
+    /"(?:ui_config|uiConfig)\.views\[(\d+)\]\.(?:show_in_toolbar|showInToolbar|hide_floating_composer|hideFloatingComposer|tab_key_params|tabKeyParams)" is not a recognized SidecarUIView field\.$/;
   const sidecarViews = Array.isArray(sidecarJson?.ui_config?.views)
     ? sidecarJson.ui_config.views
     : Array.isArray(sidecarJson?.uiConfig?.views)

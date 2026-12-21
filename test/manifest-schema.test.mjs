@@ -127,10 +127,10 @@ describe('hub-manifest.json, sidecar.json & package-lock.json alignment', () => 
     assert.equal(lock.version, pkg.version);
     assert.equal(lock.lockfileVersion, 3);
     assert.equal(pkg.scripts?.prepare, 'git config core.hooksPath .githooks || true');
-    assert.equal(pkg.dependencies['antigravity-sidecar-kit'], '^1.13.0');
+    assert.equal(pkg.dependencies['antigravity-sidecar-kit'], '^1.14.0');
     assert.equal(lock.packages?.['']?.version, pkg.version);
-    assert.match(lock.packages?.['node_modules/antigravity-sidecar-kit']?.version || '', /^1\.(?:1[3-9]|[2-9]\d)\./);
-    assert.match(installedKitPkg.version || '', /^1\.(?:1[3-9]|[2-9]\d)\./);
+    assert.match(lock.packages?.['node_modules/antigravity-sidecar-kit']?.version || '', /^1\.(?:1[4-9]|[2-9]\d)\./);
+    assert.match(installedKitPkg.version || '', /^1\.(?:1[4-9]|[2-9]\d)\./);
   });
 
   it('rejects live SidecarManager-written workspace_uris or machine-local paths in sidecar.json during validateRepoManifests while allowing URLs and Power Users', () => {
@@ -287,13 +287,32 @@ describe('hub-manifest.json, sidecar.json & package-lock.json alignment', () => 
         watch_files: ['server.mjs'],
         ui_config: {
           ...baseSidecar.ui_config,
-          views: [{ ...baseSidecar.ui_config.views[0], show_in_toolbar: true, hide_floating_composer: true }],
+          views: [
+            {
+              ...baseSidecar.ui_config.views[0],
+              show_in_toolbar: true,
+              hide_floating_composer: true,
+              tab_key_params: ['note_id'],
+            },
+          ],
         },
         agent_permissions: { ...baseSidecar.agent_permissions, workspace_uris: [] },
       };
       const okRes = validateRepoManifests(tmp, { sidecarRaw: JSON.stringify(with239Fields, null, 2) });
       assert.equal(okRes.valid, true, 'advisory SIDECAR-CLI-SKEW-01 warnings must not fail validateRepoManifests');
       assert.equal(okRes.warnings.every((w) => w.advisory === true), true);
+
+      const withReservedTabKeyParam = {
+        ...with239Fields,
+        ui_config: {
+          ...with239Fields.ui_config,
+          views: [{ ...with239Fields.ui_config.views[0], tab_key_params: ['token'] }],
+        },
+      };
+      const reservedRes = validateRepoManifests(tmp, {
+        sidecarRaw: JSON.stringify(withReservedTabKeyParam, null, 2),
+      });
+      assert.equal(reservedRes.valid, false, 'reserved tab_key_params must fail validateRepoManifests');
 
       const withUnknownField = {
         ...with239Fields,

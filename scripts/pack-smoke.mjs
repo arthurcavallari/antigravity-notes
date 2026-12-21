@@ -21,6 +21,10 @@ const run = (cmd, cwd) =>
 
 try {
   const [{ filename }] = JSON.parse(run(`npm pack --json --pack-destination "${work}"`, ROOT));
+  const localKitDir = join(ROOT, 'node_modules', 'antigravity-sidecar-kit');
+  const kitFilename = existsSync(join(localKitDir, 'package.json'))
+    ? JSON.parse(run(`npm pack --ignore-scripts --json --pack-destination "${work}"`, localKitDir))[0]?.filename
+    : null;
   const appDir = join(work, 'app');
   mkdirSync(appDir, { recursive: true });
   writeFileSync(
@@ -29,9 +33,19 @@ try {
       name: 'notes-smoke',
       private: true,
       type: 'module',
+      ...(kitFilename
+        ? {
+            overrides: {
+              'antigravity-sidecar-kit': `file:../${kitFilename}`,
+            },
+          }
+        : {}),
     })
   );
-  run(`npm install --no-audit --no-fund "${join(work, filename)}"`, appDir);
+  const installTargets = kitFilename
+    ? `"${join(work, kitFilename)}" "${join(work, filename)}"`
+    : `"${join(work, filename)}"`;
+  run(`npm install --no-audit --no-fund ${installTargets}`, appDir);
 
   const installed = join(appDir, 'node_modules', pkg.name);
   for (const excluded of ['test', 'scripts', 'docs', '.github', '.githooks']) {
