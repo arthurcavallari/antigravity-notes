@@ -3,7 +3,7 @@
 <p>
   <a href="https://www.npmjs.com/package/antigravity-notes"><img src="https://img.shields.io/npm/v/antigravity-notes?logo=npm&color=cb3837" alt="npm version" height="20"></a>
   <a href="https://github.com/arthurcavallari/antigravity-notes/actions/workflows/test.yml"><img src="https://github.com/arthurcavallari/antigravity-notes/actions/workflows/test.yml/badge.svg" alt="Tests" height="20"></a>
-  <img src="https://img.shields.io/badge/Antigravity-2.0%E2%80%932.38.0-4285F4?logo=google&logoColor=white" alt="Antigravity 2.0–2.38.0" height="20">
+  <img src="https://img.shields.io/badge/Antigravity-2.0%E2%80%932.42.0-4285F4?logo=google&logoColor=white" alt="Antigravity 2.0–2.42.0" height="20">
   <img src="https://img.shields.io/node/v/antigravity-notes?logo=nodedotjs&logoColor=white&color=339933" alt="Node.js version" height="20">
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" height="20"></a>
   <a href="https://github.com/sponsors/arthurcavallari"><img src="https://img.shields.io/badge/Sponsor-%E2%9D%A4-ea4aaa?logo=githubsponsors&logoColor=white" alt="Sponsor on GitHub" height="20"></a>
@@ -25,7 +25,8 @@ Park follow-up prompts, bug repros, and edge cases mid-turn without interrupting
 - **IME-Safe Quick Capture & Smart Lists**: Auto-growing composer supporting `Enter` (`Shift+Enter` newline) or `Ctrl/Cmd+Enter` (`Enter` newline) submit modes, plus smart Markdown list continuation (`- `, `- [ ] `, `1.`, `a.`, `i.`) and `Tab` / `Shift+Tab` outline cycling (`1.` → `   a.` → `      i.`) without trapping `Tab` focus on plain prose.
 - **Explicit Save Destination (`📁 <Project>` ↔ `🌐 General`)**: Choose per-card whether to park to the active Antigravity **Project** (continuity across multi-repo project roots, worktrees, and new `_new` chats) or as an unattached **General** note.
 - **Pure View Filter (`Project | Chat | All`)**: Filter visible cards between the active **Project**, current **Chat**, or **All** (every project + General notes) without implicitly changing where new cards save or switching your open Scratchpad.
-- **Rendered Markdown Cards & Tall Card Clamp**: Idle cards render formatted Markdown (nested lists, interactive `- [ ]` task checkboxes that toggle in place, inline/fenced code, links, and `#tag` pills), while clicking card text edits the lossless raw Markdown. Cards taller than `~7` lines clamp cleanly with a bottom fade and **`▾ Show more` / `▴ Show less`** toggle without stretching neighboring Grid cards.
+- **Rendered Markdown Cards & Tall Card Clamp**: Idle cards render formatted Markdown (nested lists, interactive `- [ ]` task checkboxes that toggle in place, inline/fenced code, safe external links opened via `openExternal`, and `#tag` pills), while clicking card text edits the lossless raw Markdown. Cards taller than `~7` lines clamp cleanly with a bottom fade and **`▾ Show more` / `▴ Show less`** toggle without stretching neighboring Grid cards.
+- **Stateful Composer Attachments**: Attach any Stash card directly into Antigravity's chat composer (`addArtifactComment`), keep the attachment synced live when you edit the card (`replaceArtifactComment`), and detach cleanly (`removeArtifactComment`) on detach, delete, or dispatch.
 - **Automatic `#tag` Onyx Colors**: Inline `#tags` map to Antigravity's 6 theme-adaptive `--chart-1..6` Onyx tokens (`rose`, `amber`, `emerald`, `blue`, `violet`, `cyan`) via `oklab` mixing. Right-click any `#tag` pill to recolor it globally, set per-card overrides (`Auto`, 6 swatches, `None`), and switch card tint styles between **Wash**, **Stripe**, and **Sticky**.
 - **Manual Dispatch, Multi-Select Combine & Sent Archive**:
   - **Send `↵`** dispatches to the active conversation; **Start New Chat** spawns a fresh conversation in the current workspace.
@@ -78,7 +79,7 @@ Both HTTP (`/api/mcp`, `/mcp`) and stdio (`mcp.mjs`, including offline fallback 
 
 ## Requirements
 
-- **Google Antigravity** `2.0` – `2.34.0` (Desktop / IDE with `SidecarManager` support)
+- **Google Antigravity** `2.0` – `2.42.0` (Desktop / IDE with `SidecarManager` support)
 - **Node.js** `>= 20.13.0` (one runtime dependency, [`antigravity-sidecar-kit`](https://github.com/arthurcavallari/antigravity-sidecar-kit), plus Antigravity's built-in `sidecar_sdk`)
 
 ---
