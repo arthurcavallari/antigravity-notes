@@ -108,7 +108,7 @@ describe('hub-manifest.json, sidecar.json & package-lock.json alignment', () => 
     );
   });
 
-  it('keeps package.json, hub-manifest.json, and package-lock.json aligned and sidecar-kit >=1.11.0 with zero file: or personal paths', () => {
+  it('keeps package.json, hub-manifest.json, and package-lock.json aligned and sidecar-kit ^1.14.0 with zero file: or personal paths', () => {
     const pkgRaw = readFileSync(join(REPO_ROOT, 'package.json'), 'utf8');
     const lockRaw = readFileSync(join(REPO_ROOT, 'package-lock.json'), 'utf8');
     const sidecarRaw = readCommittedRaw('sidecar.json');

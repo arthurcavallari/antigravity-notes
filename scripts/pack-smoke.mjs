@@ -5,7 +5,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { execSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -16,14 +16,45 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
 const work = mkdtempSync(join(tmpdir(), 'notes-pack-smoke-'));
 
-const run = (cmd, cwd) =>
-  execSync(cmd, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
+function resolveNpmCli() {
+  const envCli = process.env.npm_execpath;
+  if (envCli && existsSync(envCli)) return envCli;
+  const nodeDir = dirname(process.execPath);
+  for (const c of [
+    join(nodeDir, 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+    join(nodeDir, '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+  ]) {
+    if (existsSync(c)) return c;
+  }
+  return null;
+}
+
+const NPM_CLI = resolveNpmCli();
+const runNpm = (args, cwd) => {
+  if (NPM_CLI) {
+    return execFileSync(process.execPath, [NPM_CLI, ...args], {
+      cwd,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'inherit'],
+    });
+  }
+  const bin = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+  const res = spawnSync(bin, args, {
+    cwd,
+    encoding: 'utf8',
+    shell: process.platform === 'win32',
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  if (res.error) throw res.error;
+  if (res.status !== 0) throw new Error(`npm ${args.join(' ')} exited with ${res.status}`);
+  return res.stdout;
+};
 
 try {
-  const [{ filename }] = JSON.parse(run(`npm pack --json --pack-destination "${work}"`, ROOT));
+  const [{ filename }] = JSON.parse(runNpm(['pack', '--json', '--pack-destination', work], ROOT));
   const localKitDir = join(ROOT, 'node_modules', 'antigravity-sidecar-kit');
   const kitFilename = existsSync(join(localKitDir, 'package.json'))
-    ? JSON.parse(run(`npm pack --ignore-scripts --json --pack-destination "${work}"`, localKitDir))[0]?.filename
+    ? JSON.parse(runNpm(['pack', '--ignore-scripts', '--json', '--pack-destination', work], localKitDir))[0]?.filename
     : null;
   const appDir = join(work, 'app');
   mkdirSync(appDir, { recursive: true });
@@ -42,10 +73,8 @@ try {
         : {}),
     })
   );
-  const installTargets = kitFilename
-    ? `"${join(work, kitFilename)}" "${join(work, filename)}"`
-    : `"${join(work, filename)}"`;
-  run(`npm install --no-audit --no-fund ${installTargets}`, appDir);
+  const installTargets = kitFilename ? [join(work, kitFilename), join(work, filename)] : [join(work, filename)];
+  runNpm(['install', '--no-audit', '--no-fund', ...installTargets], appDir);
 
   const installed = join(appDir, 'node_modules', pkg.name);
   for (const excluded of ['test', 'scripts', 'docs', '.github', '.githooks']) {
