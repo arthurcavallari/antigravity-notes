@@ -357,6 +357,19 @@ describe('Task 6 — Responsive AgyUI Shell, Chrome Bar, Settings Popover & Work
       const mcpBadge = doc.getElementById('mcp-token-badge');
       assert.equal(mcpBadge.textContent, '0 tok');
 
+      const pinSwitch = doc.getElementById('pin-toolbar-switch');
+      const pinSwitchBtn = doc.querySelector('#pin-toolbar-switch button[role="switch"]') || pinSwitch;
+      assert.equal(stateSync.getState().settings.pinToToolbar, true);
+      assert.equal(pinSwitchBtn.getAttribute('aria-checked'), 'true');
+      pinSwitchBtn.click();
+      await flushAsync();
+      assert.equal(stateSync.getState().settings.pinToToolbar, false);
+      assert.equal(pinSwitchBtn.getAttribute('aria-checked'), 'false');
+      pinSwitchBtn.click();
+      await flushAsync();
+      assert.equal(stateSync.getState().settings.pinToToolbar, true);
+      assert.equal(pinSwitchBtn.getAttribute('aria-checked'), 'true');
+
       const readSwitchBtn = doc.querySelector('#mcp-read-switch button[role="switch"]') || doc.getElementById('mcp-read-switch');
       readSwitchBtn.click();
       await flushAsync();

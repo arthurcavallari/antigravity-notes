@@ -116,6 +116,7 @@ describe('constants & defaults', () => {
         stashLayout: 'grid',
         workbenchMode: 'split',
         workbenchSplitRatio: 0.44,
+        pinToToolbar: true,
         mcpRead: false,
         mcpWrite: false,
       },
@@ -659,9 +660,21 @@ describe('scratchpad lifecycle, byte caps, settings validation, and StateSync mu
       stashLayout: 'list',
       workbenchMode: 'stash',
       workbenchSplitRatio: 0.5,
+      pinToToolbar: true,
       mcpRead: true,
       mcpWrite: false,
     });
+
+    const unpinned = applyNotesAction(validSettings.nextState, 'settings-update', { pinToToolbar: false });
+    assert.equal(unpinned.nextState.settings.pinToToolbar, false);
+    const legacyState = structuredClone(state);
+    delete legacyState.settings.pinToToolbar;
+    const normalizedLegacy = applyNotesAction(legacyState, 'settings-update', {});
+    assert.equal(normalizedLegacy.nextState.settings.pinToToolbar, true);
+    assert.throws(
+      () => applyNotesAction(state, 'settings-update', { pinToToolbar: 'yes' }),
+      /pinToToolbar/i
+    );
 
     assert.throws(
       () => applyNotesAction(state, 'settings-update', { cardColorStyle: 'neon' }),
