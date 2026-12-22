@@ -8,26 +8,39 @@ try {
   process.exit(0);
 }
 const files = staged.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
-if (!files.includes("sidecar.json")) process.exit(0);
-const raw = execFileSync("git", ["show", ":sidecar.json"], { encoding: "utf8" });
-const cleaned = raw.replace(/https?:\/\/[^\s"\x27\x60<>\\]+/gi, "");
-const hasLocalPath = /(?:file:\/\/\/?|(?:^|["\x27\s(]))(?:\/(?:Users|home)\/|[A-Za-z]:(?:\/|\\\\))/m.test(cleaned);
-let hasWsUris = false;
-try {
-  const sc = JSON.parse(raw.replace(/^\uFEFF/, ""));
-  for (const u of [
-    sc?.agent_permissions?.workspace_uris,
-    sc?.agent_permissions?.workspaceUris,
-    sc?.agentPermissions?.workspace_uris,
-    sc?.agentPermissions?.workspaceUris,
-  ]) {
-    if (Array.isArray(u) ? u.length > 0 : Boolean(u)) hasWsUris = true;
+if (files.includes("plugin.json")) {
+  const rawPlugin = execFileSync("git", ["show", ":plugin.json"], { encoding: "utf8" });
+  if (rawPlugin.startsWith("\uFEFF")) {
+    console.error("Blocked commit: staged plugin.json must not start with a UTF-8 BOM.");
+    process.exit(1);
   }
-} catch {
-  hasWsUris = true;
 }
-if (hasLocalPath || hasWsUris) {
-  console.error("Blocked commit: staged sidecar.json contains workspace_uris or machine-local paths. Run: git restore --staged sidecar.json");
-  process.exit(1);
+for (const sidecarFile of ["sidecar.json", "sidecars/notes/sidecar.json"]) {
+  if (!files.includes(sidecarFile)) continue;
+  const raw = execFileSync("git", ["show", ":" + sidecarFile], { encoding: "utf8" });
+  if (raw.startsWith("\uFEFF")) {
+    console.error("Blocked commit: staged " + sidecarFile + " must not start with a UTF-8 BOM.");
+    process.exit(1);
+  }
+  const cleaned = raw.replace(/https?:\/\/[^\s"\x27\x60<>\\]+/gi, "");
+  const hasLocalPath = /(?:file:\/\/\/?|(?:^|["\x27\s(]))(?:\/(?:Users|home)\/|[A-Za-z]:(?:\/|\\\\))/m.test(cleaned);
+  let hasWsUris = false;
+  try {
+    const sc = JSON.parse(raw.replace(/^\uFEFF/, ""));
+    for (const u of [
+      sc?.agent_permissions?.workspace_uris,
+      sc?.agent_permissions?.workspaceUris,
+      sc?.agentPermissions?.workspace_uris,
+      sc?.agentPermissions?.workspaceUris,
+    ]) {
+      if (Array.isArray(u) ? u.length > 0 : Boolean(u)) hasWsUris = true;
+    }
+  } catch {
+    hasWsUris = true;
+  }
+  if (hasLocalPath || hasWsUris) {
+    console.error("Blocked commit: staged " + sidecarFile + " contains workspace_uris or machine-local paths. Run: git restore --staged " + sidecarFile);
+    process.exit(1);
+  }
 }
 '

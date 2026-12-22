@@ -621,6 +621,7 @@ describe('launch.mjs & setup.mjs — self-healing launcher config & MCP CLI setu
     const tmpDir = mkdtempSync(join(tmpdir(), 'notes-setup-cli-'));
     const dataDir = join(tmpDir, 'data');
     const mcpConfigPath = join(tmpDir, 'mcp_config.json');
+    const globalPluginsDir = join(tmpDir, 'plugins');
     const globalSidecarsDir = join(tmpDir, 'sidecars');
     const configJsonPath = join(tmpDir, 'config.json');
     const packagesDir = join(tmpDir, 'packages');
@@ -629,18 +630,21 @@ describe('launch.mjs & setup.mjs — self-healing launcher config & MCP CLI setu
       repoRoot: REPO_ROOT,
       dataDir,
       mcpConfigPath,
+      globalPluginsDir,
       globalSidecarsDir,
       configJsonPath,
       packagesDir,
       restartDelayMs: 0,
       rpcOptions: { lsAddress: '', csrfToken: '' },
       callLsRpcFn: async () => ({ ok: true }),
+      log: () => {},
+      warn: () => {},
     };
 
     try {
       // 1. Default setup (no MCP flags) -> disabled: true in mcp_config.json (0 context tokens)
       await runNotesSetup(['--skip-tests'], baseOpts);
-      assert.equal(existsSync(join(globalSidecarsDir, 'notes')), true);
+      assert.equal(existsSync(join(globalPluginsDir, 'notes')), true);
       const cfgDefault = JSON.parse(readFileSync(mcpConfigPath, 'utf8'));
       assert.equal(cfgDefault.mcpServers[MCP_SERVER_NAME].disabled, true);
 
@@ -679,10 +683,10 @@ describe('launch.mjs & setup.mjs — self-healing launcher config & MCP CLI setu
       );
       assert.equal(JSON.parse(readFileSync(mcpConfigPath, 'utf8')).mcpServers[MCP_SERVER_NAME].disabled, false);
 
-      // 6. --uninstall -> removes antigravity-notes from mcp_config.json and removes sidecar junction
+      // 6. --uninstall -> removes antigravity-notes from mcp_config.json and removes plugin bridge
       const uninstallRes = await runNotesSetup(['--uninstall'], baseOpts);
       assert.equal(uninstallRes.uninstalled, true);
-      assert.equal(existsSync(join(globalSidecarsDir, 'notes')), false);
+      assert.equal(existsSync(join(globalPluginsDir, 'notes')), false);
       const cfgUninstalled = JSON.parse(readFileSync(mcpConfigPath, 'utf8'));
       assert.equal(MCP_SERVER_NAME in cfgUninstalled.mcpServers, false);
     } finally {

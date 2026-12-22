@@ -1,0 +1,27 @@
+{
+  "name": "notes",
+  "displayName": "Notes",
+  "version": "1.1.1",
+  "description": "Workspace-aware Prompt Stash, colored #tags, and Markdown Scratchpad sidecar for Google Antigravity.",
+  "logo": "assets/logo.svg",
+  "author": {
+    "name": "Arthur Cavallari",
+    "url": "https://github.com/arthurcavallari"
+  },
+  "license": "MIT",
+  "homepage": "https://github.com/arthurcavallari/antigravity-notes#readme",
+  "repository": "https://github.com/arthurcavallari/antigravity-notes",
+  "keywords": [
+    "antigravity",
+    "google-antigravity",
+    "agy",
+    "agy-plugin",
+    "antigravity-sidecar",
+    "antigravity-plugin",
+    "notes",
+    "scratchpad",
+    "prompt-stash",
+    "mcp",
+    "hangar"
+  ]
+}

@@ -118,12 +118,19 @@ describe('hub-manifest.json, sidecar.json & package-lock.json alignment', () => 
 
     const pkg = JSON.parse(pkgRaw);
     const hub = readJson('hub-manifest.json');
+    const plugin = readJson('plugin.json');
     const sidecar = JSON.parse(sidecarRaw);
+    const pluginSidecar = readJson('sidecars/notes/sidecar.json');
     const lock = JSON.parse(lockRaw);
     const installedKitPkg = readJson('node_modules/antigravity-sidecar-kit/package.json');
     assert.deepEqual(sidecar.agent_permissions?.workspace_uris, []);
+    assert.deepEqual(pluginSidecar.agent_permissions?.workspace_uris, []);
     assert.match(pkg.version, /^\d+\.\d+\.\d+$/);
     assert.equal(hub.version, pkg.version);
+    assert.equal(plugin.version, pkg.version);
+    assert.equal(plugin.name, 'notes');
+    assert.equal(plugin.logo, 'assets/logo.svg');
+    assert.equal(existsSync(join(REPO_ROOT, plugin.logo)), true);
     assert.equal(lock.version, pkg.version);
     assert.equal(lock.lockfileVersion, 3);
     assert.equal(pkg.scripts?.prepare, 'git config core.hooksPath .githooks || true');
@@ -197,7 +204,6 @@ describe('hub-manifest.json, sidecar.json & package-lock.json alignment', () => 
   it('ships .githooks/pre-commit, post-merge, and post-checkout and blocks staged dirty sidecar.json while allowing unstaged-dirty commits', () => {
     const expectedHooks = buildSidecarGitHooks();
     for (const [hookName, expectedContent] of [
-      ['pre-commit', expectedHooks.preCommit],
       ['post-merge', expectedHooks.postMerge],
       ['post-checkout', expectedHooks.postCheckout],
     ]) {
@@ -205,6 +211,10 @@ describe('hub-manifest.json, sidecar.json & package-lock.json alignment', () => 
       assert.equal(existsSync(hookPath), true, `Expected .githooks/${hookName} to exist`);
       assert.equal(readFileSync(hookPath, 'utf8'), expectedContent, `Expected .githooks/${hookName} to match sidecar-kit verbatim`);
     }
+    const preCommitHook = readFileSync(join(REPO_ROOT, '.githooks', 'pre-commit'), 'utf8');
+    assert.match(preCommitHook, /sidecar\.json/);
+    assert.match(preCommitHook, /sidecars\/notes\/sidecar\.json/);
+    assert.match(preCommitHook, /plugin\.json/);
 
     const tmp = mkdtempSync(join(tmpdir(), 'notes-githook-test-'));
     try {

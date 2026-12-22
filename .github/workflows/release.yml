@@ -119,9 +119,11 @@ jobs:
             node -e '
               const fs = require("node:fs");
               const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
-              const hub = JSON.parse(fs.readFileSync("hub-manifest.json", "utf8"));
-              hub.version = pkg.version;
-              fs.writeFileSync("hub-manifest.json", JSON.stringify(hub, null, 2) + "\n");
+              for (const manifest of ["hub-manifest.json", "plugin.json"]) {
+                const data = JSON.parse(fs.readFileSync(manifest, "utf8"));
+                data.version = pkg.version;
+                fs.writeFileSync(manifest, JSON.stringify(data, null, 2) + "\n");
+              }
             '
           else
             VERSION="$(node -p "require('./package.json').version")"
@@ -146,7 +148,7 @@ jobs:
           version="$(node -p "require('./package.json').version")"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add package.json package-lock.json hub-manifest.json
+          git add package.json package-lock.json hub-manifest.json plugin.json
           git commit -m "chore(release): ${version}"
           git tag "v${version}"
           remote="https://x-access-token:${RELEASE_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"

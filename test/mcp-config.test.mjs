@@ -190,8 +190,24 @@ describe('lib/mcp-config.mjs — syncMcpRegistration lifecycle', () => {
       const packagesDir = join(tmpDir, 'packages');
       const npxSimDir = join(tmpDir, '_npx', 'hash1', 'node_modules', 'antigravity-notes');
       mkdirSync(join(npxSimDir, 'ui'), { recursive: true });
-      for (const rel of ['sidecar.json', 'hub-manifest.json', 'launch.mjs', 'server.mjs', 'mcp.mjs', 'ui/markdown.js']) {
-        writeFileSync(join(npxSimDir, rel), rel.endsWith('.json') ? '{"version":"1.0.0"}\n' : '// stub\n', 'utf8');
+      mkdirSync(join(npxSimDir, 'assets'), { recursive: true });
+      mkdirSync(join(npxSimDir, 'sidecars', 'notes'), { recursive: true });
+      for (const rel of [
+        'plugin.json',
+        'assets/logo.svg',
+        'sidecar.json',
+        'sidecars/notes/sidecar.json',
+        'hub-manifest.json',
+        'launch.mjs',
+        'server.mjs',
+        'mcp.mjs',
+        'ui/markdown.js',
+      ]) {
+        writeFileSync(
+          join(npxSimDir, rel),
+          rel.endsWith('.json') ? '{"version":"1.0.0"}\n' : rel.endsWith('.svg') ? '<svg/>\n' : '// stub\n',
+          'utf8'
+        );
       }
       writeFileSync(
         join(npxSimDir, 'package.json'),
@@ -212,15 +228,15 @@ describe('lib/mcp-config.mjs — syncMcpRegistration lifecycle', () => {
         callLsRpcFn: async () => ({ ok: true }),
       });
 
-      const stableEntry = join(sidecarsDir, SIDECAR_ID, 'mcp.mjs');
+      const stableEntry = join(tmpDir, 'plugins', SIDECAR_ID, 'mcp.mjs');
       const mcpCfg = JSON.parse(readFileSync(mcpConfigPath, 'utf8'));
       assert.equal(
         mcpCfg.mcpServers['antigravity-notes'].args[0],
         stableEntry,
-        'mcp_config.json must point to stable sidecars/notes/mcp.mjs link rather than versioned packages/notes@1.0.0'
+        'mcp_config.json must point to stable plugins/notes/mcp.mjs bridge rather than versioned packages/notes@1.0.0'
       );
 
-      // syncMcpRegistration with globalSidecarsDir also resolves stable sidecars/notes/mcp.mjs
+      // syncMcpRegistration with globalSidecarsDir also resolves sibling plugins/notes/mcp.mjs
       const mcpConfigPath2 = join(tmpDir, 'mcp_config_2.json');
       await syncMcpRegistration({
         mcpRead: true,
@@ -438,13 +454,13 @@ describe('lib/mcp-config.mjs — syncMcpRegistration lifecycle', () => {
       });
 
       assert.equal(existsSync(join(expectedDataDir, 'state.json')), true);
-      assert.equal(existsSync(join(profileDir, 'sidecars', SIDECAR_ID, 'mcp.mjs')), true);
+      assert.equal(existsSync(join(profileDir, 'plugins', SIDECAR_ID, 'mcp.mjs')), true);
       assert.equal(existsSync(join(profileDir, 'config.json')), true);
 
       const writtenCfg = JSON.parse(readFileSync(expectedMcpPath, 'utf8'));
       const entry = writtenCfg.mcpServers[MCP_SERVER_NAME];
       assert.equal(entry.disabled, false);
-      assert.equal(entry.args[0], join(profileDir, 'sidecars', SIDECAR_ID, 'mcp.mjs'));
+      assert.equal(entry.args[0], join(profileDir, 'plugins', SIDECAR_ID, 'mcp.mjs'));
       assert.deepEqual(entry.env, {
         CUSTOM_USER_FLAG: 'keep-me',
         ANTIGRAVITY_NOTES_DATA_DIR: expectedDataDir,
@@ -589,9 +605,9 @@ describe('lib/mcp-config.mjs — syncMcpRegistration lifecycle', () => {
 
         const isoAppData = join(customProfileHome, '.gemini', 'antigravity');
         assert.equal(existsSync(join(isoAppData, 'config.json')), true);
-        assert.equal(existsSync(join(isoAppData, 'sidecars', 'notes', 'mcp.mjs')), true);
+        assert.equal(existsSync(join(isoAppData, 'plugins', 'notes', 'mcp.mjs')), true);
         const isoMcpCfg = JSON.parse(readFileSync(join(isoAppData, 'mcp_config.json'), 'utf8'));
-        assert.equal(isoMcpCfg.mcpServers[MCP_SERVER_NAME].args[0], join(isoAppData, 'sidecars', 'notes', 'mcp.mjs'));
+        assert.equal(isoMcpCfg.mcpServers[MCP_SERVER_NAME].args[0], join(isoAppData, 'plugins', 'notes', 'mcp.mjs'));
         assert.equal(
           isoMcpCfg.mcpServers[MCP_SERVER_NAME].env?.ANTIGRAVITY_NOTES_DATA_DIR,
           join(isoAppData, 'sidecar_data', 'notes', 'data')

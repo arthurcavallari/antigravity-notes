@@ -28,12 +28,15 @@
     "agy-notes": "./setup.mjs"
   },
   "files": [
+    "plugin.json",
     "sidecar.json",
     "hub-manifest.json",
     "launch.mjs",
     "server.mjs",
     "mcp.mjs",
     "setup.mjs",
+    "assets",
+    "sidecars",
     "lib",
     "ui"
   ],
