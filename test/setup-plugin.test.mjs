@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
+  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -407,6 +408,7 @@ describe('Antigravity Notes logo & plugin bridge packaging', () => {
       mkdirSync(join(tmp, '.githooks'), { recursive: true });
       mkdirSync(join(tmp, 'sidecars', 'notes'), { recursive: true });
       writeFileSync(join(tmp, '.githooks', 'pre-commit'), readFileSync(join(REPO_ROOT, '.githooks', 'pre-commit')));
+      chmodSync(join(tmp, '.githooks', 'pre-commit'), 0o755);
       writeFileSync(join(tmp, 'plugin.json'), readFileSync(join(REPO_ROOT, 'plugin.json')));
       writeFileSync(join(tmp, 'sidecar.json'), readFileSync(join(REPO_ROOT, 'sidecar.json')));
       writeFileSync(join(tmp, 'sidecars', 'notes', 'sidecar.json'), readFileSync(join(REPO_ROOT, 'sidecars', 'notes', 'sidecar.json')));

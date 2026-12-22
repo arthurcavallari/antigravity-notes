@@ -9,11 +9,15 @@
 
 import { execFileSync } from 'node:child_process';
 import {
+  closeSync,
+  constants as fsConstants,
   copyFileSync,
   cpSync,
   existsSync,
+  fstatSync,
   lstatSync,
   mkdirSync,
+  openSync,
   readFileSync,
   readdirSync,
   readlinkSync,
@@ -37,7 +41,6 @@ import {
   isRealDirectory,
   removeLinkOrDir,
   resolvePermanentLinkSource,
-  runSidecarSetup,
 } from 'antigravity-sidecar-kit/setup';
 import { writeJsonAtomic } from 'antigravity-sidecar-kit/state-sync';
 import {
@@ -259,14 +262,35 @@ export function removeAgySidecarEntry(sidecarIds, configJsonPath = CONFIG_JSON_P
   return true;
 }
 
+function readRegularFileSafe(filePath, encoding) {
+  let fd;
+  try {
+    fd = openSync(filePath, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW || 0));
+    if (!fstatSync(fd).isFile()) return { kind: 'non-file' };
+    return { kind: 'file', content: encoding ? readFileSync(fd, encoding) : readFileSync(fd) };
+  } catch (err) {
+    if (err?.code === 'ENOENT' || err?.code === 'ENOTDIR') return { kind: 'missing' };
+    if (err?.code === 'ELOOP' || err?.code === 'EISDIR' || err?.code === 'EPERM' || err?.code === 'EACCES') {
+      return { kind: 'non-file' };
+    }
+    return { kind: 'error', error: err };
+  } finally {
+    if (fd !== undefined) {
+      try {
+        closeSync(fd);
+      } catch {}
+    }
+  }
+}
+
 export function readNotesManagedReceipt(pluginDir) {
   if (!pluginDir || !isRealDirectory(pluginDir)) return null;
   if (pathExistsOrLink(join(pluginDir, '.git'))) return null;
   const receiptPath = join(pluginDir, PLUGIN_MANAGED_RECEIPT);
   try {
-    const st = lstatSync(receiptPath);
-    if (!st.isFile() || st.isSymbolicLink()) return null;
-    const parsed = JSON.parse(readFileSync(receiptPath, 'utf8').replace(/^\uFEFF/, ''));
+    const res = readRegularFileSafe(receiptPath, 'utf8');
+    if (res.kind !== 'file') return null;
+    const parsed = JSON.parse(res.content.replace(/^\uFEFF/, ''));
     if (
       !isPlainObject(parsed) ||
       parsed.managedBy !== 'antigravity-notes' ||
@@ -324,14 +348,12 @@ export function installNotesPluginBridge(
       const nonFiles = new Set();
       for (const rel of BRIDGE_MANAGED_FILES) {
         const full = join(pluginDir, rel);
-        try {
-          const fst = lstatSync(full);
-          if (fst.isFile() && !fst.isSymbolicLink()) {
-            snapshot.set(rel, readFileSync(full));
-          } else {
-            nonFiles.add(rel);
-          }
-        } catch {}
+        const res = readRegularFileSafe(full);
+        if (res.kind === 'file') {
+          snapshot.set(rel, res.content);
+        } else if (res.kind === 'non-file') {
+          nonFiles.add(rel);
+        }
       }
       priorState = { kind: 'managed', files: snapshot, nonFiles };
     } else if (st.isDirectory() && samePath(pluginDir, resolvedTarget)) {
@@ -555,7 +577,6 @@ export async function runNotesSetup(rawArgs = process.argv.slice(2), rawOptions 
     Boolean(options.globalSidecarsDir) && !samePath(resolve(String(options.globalSidecarsDir)), GLOBAL_SIDECARS_DIR);
   const isCustomPluginsDir =
     Boolean(options.globalPluginsDir) && !samePath(resolve(String(options.globalPluginsDir)), GLOBAL_PLUGINS_DIR);
-  const isCustomSandboxDir = isCustomSidecarsDir || isCustomPluginsDir;
   const customSandboxRoot = isCustomSidecarsDir
     ? dirname(resolve(String(options.globalSidecarsDir)))
     : isCustomPluginsDir
