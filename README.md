@@ -1,4 +1,4 @@
-# Antigravity Notes (`antigravity-notes`)
+# <img src="assets/logo.svg" alt="Antigravity Notes" width="28" height="28" align="absmiddle" /> Antigravity Notes (`antigravity-notes`)
 
 <p>
   <a href="https://www.npmjs.com/package/antigravity-notes"><img src="https://img.shields.io/npm/v/antigravity-notes?logo=npm&color=cb3837" alt="npm version" height="20"></a>
@@ -106,22 +106,22 @@ npm run setup
 Then select **Notes** from the Antigravity Auxiliary Pane dropdown.
 
 What `setup` does:
-1. Validates all required sidecar manifests (`sidecar.json`, `hub-manifest.json`), backend entrypoints, and UI assets.
+1. Validates all required plugin/sidecar manifests (`plugin.json`, `assets/logo.svg`, `sidecar.json`, `sidecars/notes/sidecar.json`, `hub-manifest.json`), backend entrypoints, and UI assets.
 2. Persists your initial state (`~/.gemini/antigravity/sidecar_data/notes/data/state.json`) and optional MCP flags atomically.
-3. Links `~/.gemini/config/sidecars/notes` to your package checkout (using an NTFS directory junction on Windows or directory symlink on macOS/Linux, copying out of ephemeral `_npx` caches automatically).
-4. Enables `sidecars["notes"]` in `~/.gemini/config/config.json` (preserving any existing `projectId` and writing UTF-8 without BOM) and syncs `~/.gemini/antigravity/mcp_config.json`.
-5. Hot-reloads the sidecar via the Language Server `ManageSidecar` RPC when invoked inside an active Antigravity session.
+3. Installs a managed real-directory plugin bridge at `~/.gemini/config/plugins/notes` (with `launch.mjs` and `mcp.mjs` bridges, copying out of ephemeral `_npx` caches automatically and migrating any legacy standalone `~/.gemini/config/sidecars/notes` symlink).
+4. Enables `plugins["notes"]` in `~/.gemini/config/config.json` (preserving unrelated entries and writing UTF-8 without BOM) and syncs `~/.gemini/antigravity/mcp_config.json` to `~/.gemini/config/plugins/notes/mcp.mjs`.
+5. Hot-reloads the plugin sidecar via the Language Server `ManageSidecar` RPC when invoked inside an active Antigravity session.
 
 ### Setup CLI Flags
 
 | Flag | Effect |
 | --- | --- |
-| *(default)* | Registers the `notes` sidecar with MCP disabled (`0` context tokens) |
+| *(default)* | Registers the `notes` plugin bridge with MCP disabled (`0` context tokens) |
 | `--mcp-read` / `--no-mcp-read` | Enable or disable Agent Read MCP tools (`list_stash`, `read_scratchpad`, `search_notes`) |
 | `--mcp-write` / `--no-mcp-write` | Enable or disable Agent Write MCP tools (`stash_prompt`, `update_stash_card`, `append_scratchpad`, `replace_scratchpad`) |
 | `--with-mcp` | Enable both `mcpRead` and `mcpWrite` |
 | `--no-mcp` | Disable both `mcpRead` and `mcpWrite` (`disabled: true` in `mcp_config.json`) |
-| `--uninstall` | Remove the `notes` sidecar registration and clean up `mcp_config.json` |
+| `--uninstall` | Remove the `notes` plugin bridge, legacy link (if safe), and `mcp_config.json` entry |
 
 ### Uninstallation
 
@@ -129,7 +129,7 @@ What `setup` does:
 npm run uninstall
 ```
 
-Removes the `~/.gemini/config/sidecars/notes` link, disables `sidecars["notes"]` in `~/.gemini/config/config.json` (preserving `projectId`), removes the `antigravity-notes` entry from `mcp_config.json`, and stops the sidecar via RPC.
+Removes the managed `~/.gemini/config/plugins/notes` bridge (plus any legacy `~/.gemini/config/sidecars/notes` symlink), disables `plugins["notes"]` in `~/.gemini/config/config.json`, removes the `antigravity-notes` entry from `mcp_config.json`, prunes managed `notes@*` snapshots, and stops the sidecar via RPC.
 
 ---
 
@@ -148,12 +148,18 @@ npm run test:pack
 ```text
 antigravity-notes/
 ├── package.json
-├── sidecar.json                  # Antigravity Auxiliary Pane sidecar manifest
+├── plugin.json                   # Strict Antigravity plugin manifest (references assets/logo.svg)
+├── sidecar.json                  # Legacy standalone Auxiliary Pane sidecar manifest
 ├── hub-manifest.json             # Hangar Marketplace & capability-tier manifest
+├── assets/
+│   └── logo.svg                  # Pixel-snapped 96×96 N1-B+ Obsidian-Amber icon
+├── sidecars/
+│   └── notes/
+│       └── sidecar.json          # Plugin-bundled Auxiliary Pane sidecar manifest
 ├── launch.mjs                    # Self-healing sidecar launcher (fallback port 52325)
 ├── server.mjs                    # Thin SidecarApp + StateSync + guarded MCP HTTP entrypoint
 ├── mcp.mjs                       # Guarded stdio MCP bridge with offline state.json fallback
-├── setup.mjs                     # Cross-platform junction/symlink installer & MCP CLI flags
+├── setup.mjs                     # Real-directory plugin bridge installer & MCP CLI flags
 ├── lib/
 │   ├── constants.mjs             # Sidecar IDs, limits, Onyx palette & default state schema
 │   ├── context-resolver.mjs      # Trajectory, workspace URI & multi-root Project resolver
@@ -189,6 +195,7 @@ antigravity-notes/
     ├── notes-store.test.mjs
     ├── scratchpad-ui.test.mjs
     ├── server.test.mjs
+    ├── setup-plugin.test.mjs
     └── stash-ui.test.mjs
 ```
 

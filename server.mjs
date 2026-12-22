@@ -5,8 +5,10 @@ import { fileURLToPath } from 'node:url';
 import {
   FallbackResponse, createSidecarApp, exitWithLanguageServer, extractConversationId, setupSidecarServer,
 } from 'antigravity-sidecar-kit';
+import { createAssetHandler } from 'antigravity-sidecar-kit/server';
 import { resolveHostTheme } from 'antigravity-sidecar-kit/theme';
 import {
+  ASSETS_DIR,
   DEFAULT_PORT,
   SIDECAR_ID,
   UI_DIR,
@@ -102,6 +104,16 @@ export function createNotesServer(rawOpts = {}) {
       initialState: createInitialState, mutators, mcpTools: buildNotesMcpTools({ getSync: () => stateSync }),
     },
   }).sync;
+  const logoHandler = createAssetHandler(ASSETS_DIR, 'logo.svg', 'image/svg+xml', { ResponseClass: Response });
+  app.page('/logo.svg', async (req) => {
+    const res = await logoHandler(req);
+    if (!res || res.status !== 200) return res;
+    return new Response(res.body, {
+      status: res.status,
+      contentType: res.contentType || 'image/svg+xml',
+      headers: { ...(res.headers || {}), 'Cache-Control': 'private, max-age=300' },
+    });
+  });
   const guardApi = (fn) => async (data, ctx) => {
     const err = stateSync.checkAuth(data, ctx);
     return err ? jsonRes({ ok: false, error: err.error }, err.status) : fn(data, ctx);

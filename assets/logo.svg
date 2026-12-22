@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96" fill="none">
+  <!-- Antigravity Notes Logo -->
+  <style>
+    .tile {
+      transform-box: view-box;
+      transform-origin: 48px 48px;
+      stroke: #fbbf24;
+      stroke-width: 4.5;
+    }
+    .lod-24, .lod-16 { display: none; }
+    /* Exact 24x24px integer pixel grid (1px = 4 units) */
+    @media (min-width: 21px) and (max-width: 27.9px), (min-height: 21px) and (max-height: 27.9px) {
+      .tile { stroke-width: 4; }
+      .lod-hi { display: none; }
+      .lod-24 { display: inline; }
+    }
+    /* Exact 16x16px integer pixel grid (1px = 6 units) */
+    @media (max-width: 20.9px), (max-height: 20.9px) {
+      .tile { transform: scale(1.0714286); stroke-width: 5.6; }
+      .lod-hi { display: none; }
+      .lod-16 { display: inline; }
+    }
+  </style>
+  <defs>
+    <radialGradient id="bg" cx="48" cy="24" r="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3d2707"/>
+      <stop offset="100%" stop-color="#170e03"/>
+    </radialGradient>
+    <linearGradient id="page_g" x1="16" y1="16" x2="80" y2="80" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fef08a"/>
+      <stop offset="52%" stop-color="#fbbf24"/>
+      <stop offset="100%" stop-color="#f59e0b"/>
+    </linearGradient>
+    <linearGradient id="fold_g" x1="54" y1="16" x2="80" y2="42" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#d97706"/>
+      <stop offset="100%" stop-color="#92400e"/>
+    </linearGradient>
+    <linearGradient id="tag_g" x1="24" y1="24" x2="48" y2="36" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fb7185"/>
+      <stop offset="100%" stop-color="#be123c"/>
+    </linearGradient>
+  </defs>
+
+  <rect class="tile" x="6" y="6" width="84" height="84" rx="20" fill="url(#bg)"/>
+
+  <!-- High-res 96px -->
+  <g class="lod-hi">
+    <path d="M 26 18 L 54 18 L 78 42 L 78 70 A 8 8 0 0 1 70 78 L 26 78 A 8 8 0 0 1 18 70 L 18 26 A 8 8 0 0 1 26 18 Z" fill="url(#page_g)"/>
+    <path d="M 54 18 L 78 42 L 62 42 A 8 8 0 0 1 54 34 Z" fill="url(#fold_g)"/>
+    <path d="M 54 18 L 54 34 A 8 8 0 0 0 62 42 L 78 42" stroke="#fef9c3" stroke-opacity="0.4" stroke-width="1.5"/>
+    <rect x="24" y="24" width="24" height="12" rx="6" fill="url(#tag_g)"/>
+    <rect x="24" y="48" width="48" height="6" rx="3" fill="#231504"/>
+    <rect x="24" y="60" width="30" height="6" rx="3" fill="#231504"/>
+  </g>
+
+  <!-- Exact 24px (multiples of 4u) -->
+  <g class="lod-24">
+    <path d="M 20 16 L 56 16 L 80 40 L 80 76 A 4 4 0 0 1 76 80 L 20 80 A 4 4 0 0 1 16 76 L 16 20 A 4 4 0 0 1 20 16 Z" fill="url(#page_g)"/>
+    <path d="M 56 16 L 80 40 L 56 40 Z" fill="url(#fold_g)"/>
+    <rect x="24" y="24" width="24" height="12" rx="4" fill="url(#tag_g)"/>
+    <rect x="24" y="48" width="48" height="8" rx="0" fill="#231504"/>
+    <rect x="24" y="64" width="32" height="8" rx="0" fill="#231504"/>
+  </g>
+
+  <!-- Exact 16px (multiples of 6u) -->
+  <g class="lod-16">
+    <path d="M 24 18 L 54 18 L 78 42 L 78 72 A 6 6 0 0 1 72 78 L 24 78 A 6 6 0 0 1 18 72 L 18 24 A 6 6 0 0 1 24 18 Z" fill="url(#page_g)"/>
+    <path d="M 54 18 L 78 42 L 54 42 Z" fill="url(#fold_g)"/>
+    <rect x="24" y="24" width="24" height="12" rx="0" fill="url(#tag_g)"/>
+    <rect x="24" y="48" width="48" height="6" rx="0" fill="#231504"/>
+    <rect x="24" y="60" width="30" height="6" rx="0" fill="#231504"/>
+  </g>
+</svg>

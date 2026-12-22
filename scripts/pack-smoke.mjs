@@ -1,16 +1,28 @@
 #!/usr/bin/env node
 /**
  * @fileoverview Packs antigravity-notes, installs the tarball into an empty project, verifies
- * published vs. excluded files and bin shims, runs isolated setup/uninstall, and boots the server.
+ * published vs. excluded files, bin shims, strict plugin validation, isolated plugin-bridge
+ * setup (including legacy standalone migration and MCP bridge registration), /logo.svg HTTP
+ * serving with Cache-Control, and clean --uninstall.
  */
 
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { hasMachineLocalPath } from 'antigravity-sidecar-kit/scanner';
+import { lintPluginOrSidecar } from 'antigravity-sidecar-kit/validator';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
@@ -50,6 +62,64 @@ const runNpm = (args, cwd) => {
   return res.stdout;
 };
 
+function parseSemver(text) {
+  const m = String(text || '').match(/(\d+)\.(\d+)\.(\d+)/);
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+}
+
+function semverGte(a, b) {
+  for (let i = 0; i < 3; i++) {
+    if (a[i] !== b[i]) return a[i] > b[i];
+  }
+  return true;
+}
+
+function resolveAgyExe(env = process.env) {
+  const pathVal = env?.PATH || env?.Path || '';
+  const names = process.platform === 'win32' ? ['agy.exe', 'agy.cmd', 'agy'] : ['agy'];
+  const sep = process.platform === 'win32' ? ';' : ':';
+  for (const rawDir of String(pathVal).split(sep)) {
+    const dir = rawDir.trim().replace(/^"+|"+$/g, '');
+    if (!dir) continue;
+    for (const name of names) {
+      const candidate = join(dir, name);
+      if (existsSync(candidate)) return candidate;
+    }
+  }
+  return '';
+}
+
+function tryAgyStrictValidate(dirPath, env) {
+  const agyPath = resolveAgyExe(process.env);
+  if (!agyPath) return { ran: false, reason: 'agy not found' };
+  const isCmd = process.platform === 'win32' && /\.(?:cmd|bat)$/i.test(agyPath);
+  const quoteCmd = (val) => `"${String(val).replace(/"/g, '""').replace(/%/g, '%%')}"`;
+  const spawnAgy = (args, timeout) =>
+    isCmd
+      ? spawnSync(
+          process.env.ComSpec || 'cmd.exe',
+          ['/d', '/s', '/c', `"${[agyPath, ...args].map(quoteCmd).join(' ')}"`],
+          { env, encoding: 'utf8', timeout, windowsHide: true, windowsVerbatimArguments: true }
+        )
+      : spawnSync(agyPath, args, { env, encoding: 'utf8', timeout, windowsHide: true });
+  const verRun = spawnAgy(['--version'], 15_000);
+  if (verRun.error || verRun.status !== 0) return { ran: false, reason: 'agy not runnable' };
+  const ver = parseSemver(`${verRun.stdout || ''} ${verRun.stderr || ''}`);
+  if (!ver || !semverGte(ver, [1, 5, 27])) {
+    return { ran: false, reason: `agy version ${ver ? ver.join('.') : 'unknown'} < 1.5.27` };
+  }
+  const valRun = spawnAgy(['plugin', 'validate', '--strict', '--json', dirPath], 30_000);
+  if (valRun.error || valRun.status !== 0) {
+    const out = `${valRun.stderr ?? ''}\n${valRun.stdout ?? ''}`.trim();
+    throw new Error(`agy plugin validate --strict failed: ${valRun.error?.message || out}`);
+  }
+  const parsed = JSON.parse(String(valRun.stdout || '{}'));
+  if (parsed?.components?.sidecars !== 1 || !Array.isArray(parsed?.findings) || parsed.findings.length > 0) {
+    throw new Error(`Unexpected agy plugin validate output: ${valRun.stdout}`);
+  }
+  return { ran: true, version: ver.join('.') };
+}
+
 try {
   const [{ filename }] = JSON.parse(runNpm(['pack', '--json', '--pack-destination', work], ROOT));
   const localKitDir = join(ROOT, 'node_modules', 'antigravity-sidecar-kit');
@@ -85,7 +155,10 @@ try {
     'LICENSE',
     'README.md',
     'package.json',
+    'plugin.json',
+    'assets/logo.svg',
     'sidecar.json',
+    'sidecars/notes/sidecar.json',
     'hub-manifest.json',
     'launch.mjs',
     'server.mjs',
@@ -104,16 +177,41 @@ try {
   for (const rel of requiredPublished) {
     assert.equal(existsSync(join(installed, rel)), true, `${rel} must be published`);
   }
-  const packedSidecarRaw = readFileSync(join(installed, 'sidecar.json'), 'utf8');
-  assert.equal(hasMachineLocalPath(packedSidecarRaw), false, 'Packed sidecar.json leaked local path');
-  const packedSidecar = JSON.parse(packedSidecarRaw);
-  const hasPackedWsUris = [
-    packedSidecar?.agent_permissions?.workspace_uris,
-    packedSidecar?.agentPermissions?.workspaceUris,
-    packedSidecar?.agent_permissions?.workspaceUris,
-    packedSidecar?.agentPermissions?.workspace_uris,
-  ].some((u) => (Array.isArray(u) ? u.length > 0 : Boolean(u)));
-  assert.equal(hasPackedWsUris, false, 'Packed sidecar.json must have empty workspace_uris');
+  for (const scRel of ['sidecar.json', 'sidecars/notes/sidecar.json']) {
+    const packedSidecarRaw = readFileSync(join(installed, scRel), 'utf8');
+    assert.equal(hasMachineLocalPath(packedSidecarRaw), false, `Packed ${scRel} leaked local path`);
+    const packedSidecar = JSON.parse(packedSidecarRaw);
+    const hasPackedWsUris = [
+      packedSidecar?.agent_permissions?.workspace_uris,
+      packedSidecar?.agentPermissions?.workspaceUris,
+      packedSidecar?.agent_permissions?.workspaceUris,
+      packedSidecar?.agentPermissions?.workspace_uris,
+    ].some((u) => (Array.isArray(u) ? u.length > 0 : Boolean(u)));
+    assert.equal(hasPackedWsUris, false, `Packed ${scRel} must have empty workspace_uris`);
+  }
+
+  const lint = lintPluginOrSidecar(installed, { strict: true });
+  assert.equal(lint.valid, true, `Strict manifest lint failed: ${JSON.stringify(lint.errors)}`);
+
+  const fakeHome = join(work, 'fake-home');
+  mkdirSync(fakeHome, { recursive: true });
+  const isolatedEnv = {
+    ...process.env,
+    HOME: fakeHome,
+    USERPROFILE: fakeHome,
+    APPDATA: join(fakeHome, 'AppData', 'Roaming'),
+    LOCALAPPDATA: join(fakeHome, 'AppData', 'Local'),
+    XDG_CONFIG_HOME: join(fakeHome, '.config'),
+    SIDECAR_REPO_ROOT: '',
+    ANTIGRAVITY_APP_DATA_DIR: join(fakeHome, '.gemini', 'antigravity'),
+    ANTIGRAVITY_SIDECAR_APP_DATA_DIR: '',
+    ANTIGRAVITY_EXECUTABLE_DATA_DIR: '',
+    ANTIGRAVITY_NOTES_DATA_DIR: '',
+    ANTIGRAVITY_SIDECAR_ID: '',
+    ANTIGRAVITY_LS_ADDRESS: '',
+    ANTIGRAVITY_CSRF_TOKEN: '',
+  };
+  const agyRes = tryAgyStrictValidate(installed, isolatedEnv);
 
   for (const binName of Object.keys(pkg.bin)) {
     const binWin = join(appDir, 'node_modules', '.bin', `${binName}.cmd`);
@@ -122,26 +220,46 @@ try {
   }
 
   const sandboxDir = join(work, 'sandbox');
+  const legacyTarget = join(sandboxDir, 'legacy-src');
+  const legacyLink = join(sandboxDir, 'sidecars', 'notes');
+  mkdirSync(legacyTarget, { recursive: true });
+  mkdirSync(join(sandboxDir, 'sidecars'), { recursive: true });
+  symlinkSync(legacyTarget, legacyLink, process.platform === 'win32' ? 'junction' : 'dir');
+  writeFileSync(
+    join(sandboxDir, 'config.json'),
+    JSON.stringify({ sidecars: { notes: { enabled: true } } }),
+    'utf8'
+  );
+
   const { runNotesSetup } = await import(pathToFileURL(join(installed, 'setup.mjs')).href);
   const setupOpts = {
+    env: isolatedEnv,
     repoRoot: installed,
     dataDir: join(sandboxDir, 'data'),
     mcpConfigPath: join(sandboxDir, 'mcp_config.json'),
+    globalPluginsDir: join(sandboxDir, 'plugins'),
     globalSidecarsDir: join(sandboxDir, 'sidecars'),
     configJsonPath: join(sandboxDir, 'config.json'),
     packagesDir: join(sandboxDir, 'packages'),
     restartDelayMs: 0,
     rpcOptions: { lsAddress: '', csrfToken: '', sidecarDataRoot: join(sandboxDir, 'sidecar_data') },
     callLsRpcFn: async () => ({ ok: true }),
+    log: () => {},
+    warn: () => {},
   };
 
-  await runNotesSetup(['--skip-tests', '--with-mcp'], setupOpts);
-  assert.equal(existsSync(join(sandboxDir, 'sidecars', 'notes')), true, 'Packed setup must link notes sidecar');
+  const setupRes = await runNotesSetup(['--skip-tests', '--with-mcp'], setupOpts);
+  const pluginDir = join(sandboxDir, 'plugins', 'notes');
+  assert.equal(existsSync(join(pluginDir, '.notes-plugin.json')), true, 'Packed setup must install plugin bridge receipt');
+  assert.equal(existsSync(join(pluginDir, 'launch.mjs')), true, 'Packed setup must install launch.mjs bridge');
+  assert.equal(existsSync(join(pluginDir, 'mcp.mjs')), true, 'Packed setup must install mcp.mjs bridge');
+  assert.equal(lstatSync(pluginDir).isSymbolicLink(), false, 'Plugin bridge must be a real directory');
+  assert.equal(setupRes.migratedStandalone, true, 'Packed setup must migrate legacy standalone junction');
+  assert.equal(existsSync(legacyLink), false, 'Legacy standalone junction must be removed');
+
   const mcpCfg = JSON.parse(readFileSync(join(sandboxDir, 'mcp_config.json'), 'utf8'));
   assert.equal(mcpCfg.mcpServers['antigravity-notes'].disabled, false);
-
-  await runNotesSetup(['--uninstall'], setupOpts);
-  assert.equal(existsSync(join(sandboxDir, 'sidecars', 'notes')), false, 'Packed uninstall must remove notes link');
+  assert.equal(mcpCfg.mcpServers['antigravity-notes'].args[0], join(pluginDir, 'mcp.mjs'));
 
   const { createNotesServer } = await import(pathToFileURL(join(installed, 'server.mjs')).href);
   const { app: serverApp, stateSync } = createNotesServer({
@@ -161,12 +279,22 @@ try {
     assert.equal(html.status, 200);
     const mdJs = await fetch(`${base}/markdown.js?token=smoke-token`);
     assert.equal(mdJs.status, 200);
+    const logoRes = await fetch(`${base}/logo.svg?token=smoke-token`);
+    assert.equal(logoRes.status, 200);
+    assert.match(logoRes.headers.get('content-type') || '', /image\/svg\+xml/i);
+    assert.equal(logoRes.headers.get('cache-control'), 'private, max-age=300');
   } finally {
     stateSync.stop();
     await serverApp.close();
   }
 
-  console.log(`[pack-smoke] ${filename}: published files, bins, isolated setup/uninstall, and HTTP server OK`);
+  await runNotesSetup(['--uninstall'], setupOpts);
+  assert.equal(existsSync(pluginDir), false, 'Packed uninstall must remove plugin bridge');
+  assert.equal(existsSync(setupRes.linkedTo), false, 'Packed uninstall must prune managed notes@* snapshot');
+
+  console.log(
+    `[pack-smoke] Passed (${filename}; plugin bridge verified; agy=${agyRes.ran ? agyRes.version : agyRes.reason})`
+  );
 } finally {
   rmSync(work, { recursive: true, force: true });
 }

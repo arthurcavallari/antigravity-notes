@@ -41,10 +41,18 @@ export const LAUNCHER_CONFIG = Object.freeze({
 export async function startNotesLauncher(overrides = {}) {
   const run = overrides.runLauncher || (await import('antigravity-sidecar-kit/launcher')).runSidecarLauncher;
   const env = overrides.env || process.env;
+  const rawEnvId = typeof env?.ANTIGRAVITY_SIDECAR_ID === 'string' ? env.ANTIGRAVITY_SIDECAR_ID.trim() : '';
+  const envSidecarId =
+    rawEnvId === LAUNCHER_CONFIG.sidecarId ||
+    (!rawEnvId.includes('..') && /^[a-z0-9][a-z0-9._-]*\/notes$/i.test(rawEnvId))
+      ? rawEnvId
+      : '';
+  const sidecarId = overrides.sidecarId || envSidecarId || LAUNCHER_CONFIG.sidecarId;
   const port = Number(overrides.port || env.ANTIGRAVITY_SIDECAR_WEB_PORT || LAUNCHER_CONFIG.port);
   return run({
     ...LAUNCHER_CONFIG,
     ...overrides,
+    sidecarId,
     port,
     env: {
       ...env,
@@ -86,7 +94,8 @@ export function serveMissingKitFallback(port, rawOptions = {}) {
     '  const doFetch = hasSidecarFetch ? window.sidecar.fetch.bind(window.sidecar) : fetch;',
     "  const retryUrl = !hasSidecarFetch && isBlob && cfg && typeof cfg.origin === 'string' && cfg.origin ? cfg.origin.replace(/\\/+$/, '') + '/__launcher/retry' + search : '/__launcher/retry' + search;",
     "  doFetch(retryUrl, { method: 'POST', headers: hdrs })",
-    '    .then(() => {',
+    '    .then((res) => {',
+    '      if (!res || !res.ok) return;',
     '      setTimeout(() => {',
     '        if (isBlob) {',
     "          if (window.sidecar && typeof window.sidecar.reload === 'function') {",
@@ -107,7 +116,8 @@ export function serveMissingKitFallback(port, rawOptions = {}) {
     '        }',
     '        location.reload();',
     '      }, 800);',
-    '    });',
+    '    })',
+    '    .catch(() => {});',
     '});',
   ].join('\n');
   const pageHtml = [
@@ -144,21 +154,33 @@ export function serveMissingKitFallback(port, rawOptions = {}) {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     res.end(pageHtml);
   });
+  srv.on('error', (listenErr) => {
+    console.error('[notes] Fallback launcher server failed:', listenErr?.message || listenErr);
+    onRetryExit();
+  });
   srv.listen(port, '127.0.0.1');
   return srv;
 }
 
-if (isMain) {
+export async function runNotesLauncherMain(overrides = {}) {
+  const exitFn = overrides.exitFn || process.exit;
+  const env = overrides.env || process.env;
   try {
-    const exitCode = await startNotesLauncher();
-    process.exit(exitCode ?? 0);
+    const exitCode = (await startNotesLauncher(overrides)) ?? 0;
+    exitFn(exitCode);
+    return exitCode;
   } catch (err) {
-    const port = Number(process.env.ANTIGRAVITY_SIDECAR_WEB_PORT || LAUNCHER_CONFIG.port);
+    const port = Number(overrides.port || env.ANTIGRAVITY_SIDECAR_WEB_PORT || LAUNCHER_CONFIG.port);
     const hasKitLauncher = existsSync(join(MODULE_DIR, 'node_modules', 'antigravity-sidecar-kit', 'lib', 'launcher.mjs'));
     if (!port || hasKitLauncher) {
       console.error('[notes] Launcher failed:', err?.message || err);
-      process.exit(1);
+      exitFn(1);
+      return 1;
     }
-    serveMissingKitFallback(port);
+    return serveMissingKitFallback(port, { env, onRetryExit: () => exitFn(1) });
   }
+}
+
+if (isMain) {
+  await runNotesLauncherMain();
 }
