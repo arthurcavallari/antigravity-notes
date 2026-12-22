@@ -26,6 +26,7 @@ import {
 import { syncMcpRegistration } from '../lib/mcp-config.mjs';
 import { validateDualSidecarParity, validateRepoManifests } from '../scripts/validate-manifest.mjs';
 import { createNotesServer } from '../server.mjs';
+import { syncNotesToolbarPin } from '../lib/toolbar-pin.mjs';
 import {
   installNotesPluginBridge,
   isNotesManagedPluginDir,
@@ -486,6 +487,96 @@ describe('Antigravity Notes logo & plugin bridge packaging', () => {
         windowsHide: true,
       });
       assert.equal(badRun.status, 1);
+    } finally {
+      rmSync(sb.root, { recursive: true, force: true });
+    }
+  });
+
+  it('syncNotesToolbarPin reconciles show_in_toolbar and createNotesServer/setup preserve pinToToolbar', async () => {
+    const sb = mkSandbox();
+    try {
+      const pluginManifest = join(sb.globalPluginsDir, PLUGIN_ID, 'sidecars', SIDECAR_ID, 'sidecar.json');
+      mkdirSync(dirname(pluginManifest), { recursive: true });
+      const baseManifest = JSON.parse(readFileSync(join(REPO_ROOT, 'sidecars', 'notes', 'sidecar.json'), 'utf8'));
+      baseManifest.ui_config.views[0].showInToolbar = true;
+      writeFileSync(pluginManifest, JSON.stringify(baseManifest, null, 2), 'utf8');
+
+      // true normalizes camelCase -> snake_case; second call is a no-op
+      assert.equal(syncNotesToolbarPin(pluginManifest, true), true);
+      const afterTrue = readFileSync(pluginManifest, 'utf8');
+      assert.equal(afterTrue.charCodeAt(0) === 0xfeff, false);
+      const parsedTrue = JSON.parse(afterTrue);
+      assert.equal(parsedTrue.ui_config.views[0].show_in_toolbar, true);
+      assert.equal('showInToolbar' in parsedTrue.ui_config.views[0], false);
+      assert.equal(syncNotesToolbarPin(pluginManifest, true), false);
+
+      // false deletes both show_in_toolbar and showInToolbar; second call is a no-op
+      assert.equal(syncNotesToolbarPin(pluginManifest, false), true);
+      const parsedFalse = JSON.parse(readFileSync(pluginManifest, 'utf8'));
+      assert.equal('show_in_toolbar' in parsedFalse.ui_config.views[0], false);
+      assert.equal('showInToolbar' in parsedFalse.ui_config.views[0], false);
+      assert.equal(syncNotesToolbarPin(pluginManifest, false), false);
+
+      // Re-seed show_in_toolbar: true and verify /api/mutate toggles it off then back on in isolation
+      syncNotesToolbarPin(pluginManifest, true);
+      const srv = createNotesServer({
+        dataDir: sb.dataDir,
+        port: 0,
+        uiToken: 'pin-tok',
+        globalPluginsDir: sb.globalPluginsDir,
+        globalSidecarsDir: sb.globalSidecarsDir,
+        callLsRpcFn: null,
+      });
+      const httpSrv = await srv.app.run();
+      try {
+        const addr = httpSrv.address();
+        const postMutate = async (pinToToolbar) => {
+          const res = await fetch(`http://127.0.0.1:${addr.port}/api/mutate`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Sidecar-Token': 'pin-tok',
+              Origin: `http://127.0.0.1:${addr.port}`,
+            },
+            body: JSON.stringify({ action: 'settings-update', payload: { pinToToolbar } }),
+          });
+          assert.equal(res.status, 200);
+          return res.json();
+        };
+        const offRes = await postMutate(false);
+        assert.equal(offRes.state.settings.pinToToolbar, false);
+        await new Promise((r) => setTimeout(r, 120));
+        assert.equal('show_in_toolbar' in JSON.parse(readFileSync(pluginManifest, 'utf8')).ui_config.views[0], false);
+
+        const onRes = await postMutate(true);
+        assert.equal(onRes.state.settings.pinToToolbar, true);
+        await new Promise((r) => setTimeout(r, 120));
+        assert.equal(JSON.parse(readFileSync(pluginManifest, 'utf8')).ui_config.views[0].show_in_toolbar, true);
+      } finally {
+        srv.stateSync.stop();
+        httpSrv.closeIdleConnections?.();
+        await new Promise((resolve) => httpSrv.close(resolve));
+      }
+
+      // Persisted pinToToolbar: false survives runNotesSetup bridge reinstall
+      const statePath = join(sb.dataDir, 'state.json');
+      const savedState = JSON.parse(readFileSync(statePath, 'utf8'));
+      savedState.settings.pinToToolbar = false;
+      writeFileSync(statePath, JSON.stringify(savedState, null, 2), 'utf8');
+      await runNotesSetup(['--skip-tests', '--force'], {
+        repoRoot: REPO_ROOT,
+        dataDir: sb.dataDir,
+        globalPluginsDir: sb.globalPluginsDir,
+        globalSidecarsDir: sb.globalSidecarsDir,
+        configJsonPath: sb.configJsonPath,
+        mcpConfigPath: sb.mcpConfigPath,
+        packagesDir: sb.packagesDir,
+        callLsRpcFn: null,
+        log: () => {},
+        warn: () => {},
+      });
+      const reinstalled = JSON.parse(readFileSync(pluginManifest, 'utf8'));
+      assert.equal('show_in_toolbar' in reinstalled.ui_config.views[0], false);
     } finally {
       rmSync(sb.root, { recursive: true, force: true });
     }

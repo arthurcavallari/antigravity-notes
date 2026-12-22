@@ -58,6 +58,7 @@ import {
 } from './lib/constants.mjs';
 import { GLOBAL_PLUGINS_DIR, syncMcpRegistration } from './lib/mcp-config.mjs';
 import { applyNotesAction } from './lib/notes-store.mjs';
+import { syncNotesToolbarPin } from './lib/toolbar-pin.mjs';
 
 const MODULE_PATH = realpathSync(fileURLToPath(import.meta.url));
 
@@ -635,11 +636,13 @@ export async function runNotesSetup(rawArgs = process.argv.slice(2), rawOptions 
   const killProcessFn = options.killProcessFn || killSidecarProcessByPortOrPid;
 
   let finalSettings = null;
+  let persistedPinToToolbar = true;
   const syncMcpFlagsToStateFile = () => {
     const existingState = readJsonSafe(statePath, null) || createInitialState();
     const prevSettings = isPlainObject(existingState.settings) ? existingState.settings : {};
     const nextRead = flags.mcpRead !== undefined ? flags.mcpRead : Boolean(prevSettings.mcpRead);
     const nextWrite = flags.mcpWrite !== undefined ? flags.mcpWrite : Boolean(prevSettings.mcpWrite);
+    persistedPinToToolbar = prevSettings.pinToToolbar !== false;
     if (flags.hasMcpFlags && !flags.uninstall) {
       const patch = {};
       if (flags.mcpRead !== undefined) patch.mcpRead = flags.mcpRead;
@@ -887,6 +890,10 @@ export async function runNotesSetup(rawArgs = process.argv.slice(2), rawOptions 
     force,
     warn,
   });
+  syncNotesToolbarPin(
+    join(pluginDirPath, 'sidecars', SIDECAR_ID, 'sidecar.json'),
+    persistedPinToToolbar
+  );
   log(`[${SIDECAR_ID}] Installed plugin bridge ${pluginDirPath} -> ${targetSourceDir}`);
 
   try {

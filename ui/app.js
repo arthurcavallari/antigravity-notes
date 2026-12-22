@@ -423,6 +423,7 @@
 
     const mcpRead = Boolean(state.settings.mcpRead);
     const mcpWrite = Boolean(state.settings.mcpWrite);
+    ui.syncSwitchState(doc.getElementById('pin-toolbar-switch'), state.settings.pinToToolbar !== false);
     ui.syncSwitchState(doc.getElementById('mcp-read-switch'), mcpRead);
     ui.syncSwitchState(doc.getElementById('mcp-write-switch'), mcpWrite);
 
@@ -575,6 +576,20 @@
       }
     });
 
+    doc.getElementById('pin-toolbar-switch')?.addEventListener('change', async (ev) => {
+      const checked = Boolean(ev.detail?.checked);
+      const prev = Notes.state.settings.pinToToolbar !== false;
+      Notes.state.settings.pinToToolbar = checked;
+      renderChromeAndSettings();
+      try {
+        await Notes.mutate('settings-update', { pinToToolbar: checked });
+        ui.showToast(checked ? 'Pinned Notes to toolbar' : 'Unpinned Notes from toolbar');
+      } catch (err) {
+        Notes.state.settings.pinToToolbar = prev;
+        renderChromeAndSettings();
+        ui.showToast(err?.message || 'Failed to update toolbar pin', { error: true });
+      }
+    });
     doc.getElementById('mcp-read-switch')?.addEventListener('change', async (ev) => {
       const checked = Boolean(ev.detail?.checked);
       Notes.state.settings.mcpRead = checked;

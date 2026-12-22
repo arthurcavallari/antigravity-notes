@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import {
   FallbackResponse, createSidecarApp, exitWithLanguageServer, extractConversationId, setupSidecarServer,
 } from 'antigravity-sidecar-kit';
-import { createAssetHandler } from 'antigravity-sidecar-kit/server';
+import { createAssetHandler, getCurrentRequestContext } from 'antigravity-sidecar-kit/server';
 import { resolveHostTheme } from 'antigravity-sidecar-kit/theme';
 import {
   ASSETS_DIR,
@@ -23,6 +23,7 @@ import { syncMcpRegistration } from './lib/mcp-config.mjs';
 import { guardMcpRpc } from './lib/mcp-guard.mjs';
 import { buildNotesMcpTools } from './lib/mcp-tools.mjs';
 import { createStoreMutators } from './lib/notes-store.mjs';
+import { scheduleNotesToolbarPinSync } from './lib/toolbar-pin.mjs';
 
 const sdk = await import('sidecar_sdk').catch(() => null);
 const Response = sdk?.Response || FallbackResponse;
@@ -95,6 +96,19 @@ export function createNotesServer(rawOpts = {}) {
         ...(useEnvProfilePaths ? { env } : {}),
         ...(useEnvProfilePaths && hasCustomProfileEnv && dataDir ? { dataDir } : {}),
       });
+    }
+    if (next.pinToToolbar !== prev.pinToToolbar) {
+      const hasExplicitManifestTarget = Boolean(opts.globalPluginsDir || opts.globalSidecarsDir);
+      if (typeof opts.syncToolbarPinFn === 'function') {
+        await opts.syncToolbarPinFn(next.pinToToolbar);
+      } else if (useEnvProfilePaths || hasExplicitManifestTarget) {
+        scheduleNotesToolbarPinSync(next.pinToToolbar, {
+          pluginsDir: opts.globalPluginsDir,
+          sidecarsDir: opts.globalSidecarsDir,
+          ...(useEnvProfilePaths ? { env } : {}),
+          res: getCurrentRequestContext?.()?.res,
+        });
+      }
     }
   });
   stateSync = setupSidecarServer(app, {
